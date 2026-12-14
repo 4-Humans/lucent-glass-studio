@@ -84,10 +84,43 @@
 	cursor: pointer;
 }
 
-/* «Вернуть совет» keeps its place while hidden, so the row does not jump. */
+/* «Вернуть совет» (↺) takes room only while the value is not our advice (owner 15.12, every device the same):
+   it comes in over 350 ms and goes in 250 ms, the theme's fold timings; the control beside it moves with it.
+   Hidden, it has no width and eats the gap before it (8 px, Obsidian's gap in a row's controls). */
+.lgs-advice-back {
+	max-width: var(--lgs-back-w, none); /* its own width when not moving: on a phone the button is wider than 48 px */
+	overflow: hidden;
+	flex-shrink: 0; /* overflow: hidden lets a flex item shrink to nothing: a narrow phone row squeezed the icon */
+	transition-property: max-width, margin, padding, opacity, visibility;
+	transition-duration: var(--lg-fold-in, 350ms), var(--lg-fold-in, 350ms), var(--lg-fold-in, 350ms), var(--lg-fold-in, 350ms), 0s;
+	transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+	transition-delay: var(--lgs-back-skip, 0ms), var(--lgs-back-skip, 0ms), var(--lgs-back-skip, 0ms), var(--lgs-back-skip, 0ms), 0s;
+}
 .lgs-advice-back.lgs-hidden {
+	max-width: 0;
+	padding-inline: 0;
+	margin-inline-start: calc(-1 * var(--lgs-ctl-gap, 8px));
+	opacity: 0;
 	visibility: hidden;
 	pointer-events: none;
+	transition-duration: var(--lg-fold-out, 250ms), var(--lg-fold-out, 250ms), var(--lg-fold-out, 250ms), var(--lg-fold-out, 250ms), 0s;
+	transition-timing-function: ease-in;
+	transition-delay: var(--lgs-back-skip, 0ms), var(--lgs-back-skip, 0ms), var(--lgs-back-skip, 0ms), var(--lgs-back-skip, 0ms), calc(var(--lg-fold-out, 250ms) + var(--lgs-back-skip, 0ms));
+}
+.lgs-advice-back.lgs-measure,
+.lgs-advice-back.lgs-measure.lgs-hidden {
+	max-width: none;
+	transition: none;
+}
+body.lg-less-motion .lgs-advice-back,
+body.lg-less-motion .lgs-advice-back.lgs-hidden {
+	transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+	.lgs-advice-back,
+	.lgs-advice-back.lgs-hidden {
+		transition: none;
+	}
 }
 
 .tooltip.lgs-hint {

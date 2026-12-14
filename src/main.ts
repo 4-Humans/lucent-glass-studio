@@ -16,6 +16,7 @@ import { VIEWS, viewById, type Side, type ViewId } from "./core/views";
 import { PRESET_IDS, matchPreset, presetById, type PresetDef } from "./core/presets";
 import { LgsSettingTab } from "./settings/tab";
 import { FirstRunModal } from "./settings/first-run";
+import { dropFileInputs } from "./settings/io";
 
 interface InternalSetting {
 	open?: () => void;
@@ -41,6 +42,8 @@ export default class LucentGlassStudio extends Plugin {
 	private firstRunOpen = false;
 	/** onunload ran. */
 	private gone = false;
+	/** A picture being read for «Фон», one count per side: a later choice wins over an earlier one still being read. */
+	private imageTurn: Record<Side, number> = { dark: 0, light: 0 };
 	private mode!: ModeKeeper;
 	/** The theme's own numbers for the look that is on now (our advice), read once per change of look. */
 	private themeCache: Record<string, string> | null = null;
@@ -59,6 +62,8 @@ export default class LucentGlassStudio extends Plugin {
 			new Notice(t("err.write"));
 		};
 		await this.store.load();
+		// Turned off while the file was read (Codex and DeepSeek 15.12, п. 7): nothing more is set up.
+		if (this.gone) return;
 
 		this.mode = new ModeKeeper(this.app, (side) => new Notice(t("view.modeFailed", { mode: t(side === "dark" ? "mode.dark" : "mode.light") })));
 		this.register(() => this.mode.stop());
@@ -67,9 +72,13 @@ export default class LucentGlassStudio extends Plugin {
 		this.addCommands();
 
 		this.app.workspace.onLayoutReady(() => {
+			// Obsidian keeps this call after the plugin is turned off: it does nothing then.
+			if (this.gone) return;
 			this.check();
 			// The theme's stylesheet may land a frame later than layout-ready.
-			const f = window.requestAnimationFrame(() => this.check());
+			const f = window.requestAnimationFrame(() => {
+				if (!this.gone) this.check();
+			});
 			this.register(() => window.cancelAnimationFrame(f));
 		});
 		this.registerEvent(
@@ -82,10 +91,15 @@ export default class LucentGlassStudio extends Plugin {
 
 	onunload(): void {
 		this.gone = true;
+		dropFileInputs();
+		// The store exists once onload got past its first line; a change not written yet goes to the file now.
+		if (!this.store) return;
 		void this.store.flush();
-		// Nothing repaints after the plugin is gone (Codex 0.4.0, п. 8).
+		this.store.stop();
+		// Nothing repaints and nothing is said after the plugin is gone (Codex 0.4.0, п. 8; DeepSeek 15.12, п. 5).
 		this.store.onMissed = null;
 		this.store.onTaken = null;
+		this.store.onWriteError = (e) => console.error("Lucent Glass Studio: write", e);
 		this.giveAccentBack();
 		// The session is a child Component: Obsidian unloads it with the plugin and it takes everything away.
 	}
@@ -139,6 +153,11 @@ export default class LucentGlassStudio extends Plugin {
 		this.refreshTab();
 	}
 
+	/** The plugin is on (not yet turned off): for work that ends after an await. */
+	get alive(): boolean {
+		return !this.gone;
+	}
+
 	get minor(): number {
 		return this.marker.minor;
 	}
@@ -176,11 +195,11 @@ export default class LucentGlassStudio extends Plugin {
 		return effectiveValue(def, stored, this.adviceCtx(side));
 	}
 
-	/** Our advice for a setting on the side being edited. */
-	advice(id: string): Value {
+	/** Our advice for a setting on the side being edited (or on the side given). */
+	advice(id: string, side: Side = this.side): Value {
 		const def = settingById(id);
 		if (!def) return false;
-		return effectiveValue(def, undefined, this.adviceCtx(this.side));
+		return effectiveValue(def, undefined, this.adviceCtx(side));
 	}
 
 	/** What a row shows (a private setting that goes after a general one shows the sum). */
@@ -222,6 +241,8 @@ export default class LucentGlassStudio extends Plugin {
 			const base = Number(this.shown(def.follows));
 			v = Number((Number(v) - base).toFixed(6));
 		}
+		// The person chose another kind of background: a picture still being read for this side is dropped (Codex 15.12 повторно, п. 12).
+		if (id === "fieldKind") this.imageTurn[this.side]++;
 		this.storeOrForget(id, v);
 		// The bar has only «без бликов» and «вспышка»: a highlight it cannot have goes back to ours.
 		if (id === "pickKind" && v === "bar" && ["run", "glow"].includes(String(this.value("hlKind")))) this.store.reset("hlKind", this.side);
@@ -234,6 +255,7 @@ export default class LucentGlassStudio extends Plugin {
 	}
 
 	resetValue(id: string): void {
+		if (id === "fieldKind") this.imageTurn[this.side]++;
 		this.store.reset(id, this.side);
 		if (id === "glass") this.followNote();
 		if (id === "winColor") this.store.reset("pillColor", this.side);
@@ -241,11 +263,11 @@ export default class LucentGlassStudio extends Plugin {
 	}
 
 	/** Our number is kept as «not changed» (Р1): the theme's own value then follows the look. */
-	private storeOrForget(id: string, v: Value): void {
+	private storeOrForget(id: string, v: Value, side: Side = this.side): void {
 		// Only for the theme's numbers (group «Стекло» and on): there a kept copy of our number would stop following the look.
 		const def = settingById(id);
-		if (def && def.group !== "general" && v === this.advice(id)) this.store.reset(id, this.side);
-		else this.store.set(id, this.side, v);
+		if (def && def.group !== "general" && v === this.advice(id, side)) this.store.reset(id, side);
+		else this.store.set(id, side, v);
 	}
 
 	/** «Держать разницу»: the note stays as far above the panels as in the theme's numbers for this glass. */
@@ -321,13 +343,17 @@ export default class LucentGlassStudio extends Plugin {
 
 	/** A picture from the vault: its mean colour is measured once, here, and kept with it. */
 	async setFieldImage(file: TFile): Promise<void> {
-		// The side the person chose the picture for: Obsidian may switch light/dark while the picture is read (Codex 14.12, п. 18).
+		// The side the person chose the picture for: Obsidian may switch light/dark while the picture is read (Codex 14.12,
+		// п. 18); everything of this choice goes to that side (Codex and DeepSeek 15.12, п. 6).
 		const side = this.side;
+		const turn = ++this.imageTurn[side];
 		const avg = await this.measureImage(file);
+		// Turned off meanwhile, or another picture was chosen for this side after this one: this one is dropped.
+		if (this.gone || turn !== this.imageTurn[side]) return;
 		this.store.set("fieldImage", side, file.path);
 		if (avg) this.store.set("fieldImageAvg", side, avg);
 		else this.store.reset("fieldImageAvg", side);
-		this.storeOrForget("fieldKind", "image");
+		this.storeOrForget("fieldKind", "image", side);
 		this.session?.repaint();
 	}
 
@@ -570,6 +596,19 @@ export default class LucentGlassStudio extends Plugin {
 	private storeHost(): StoreHost {
 		const file = normalizePath(`${this.manifest.dir}/data.json`);
 		const adapter = this.app.vault.adapter;
+		// A copy of data.json next to it under a name of its own: date and time to the second, and a number when even
+		// that is taken (Codex 15.12, п. 3).
+		const copyAs = async (prefix: string) => {
+			const d = new Date();
+			const p = (n: number) => String(n).padStart(2, "0");
+			const at = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+			for (let n = 1; ; n++) {
+				const to = normalizePath(`${this.manifest.dir}/${prefix}-${at}${n > 1 ? `-${n}` : ""}.json`);
+				if (await adapter.exists(to)) continue;
+				await adapter.copy(file, to);
+				return;
+			}
+		};
 		return {
 			// Read the file ourselves: a broken file must be seen as broken, never taken for "no file" and overwritten.
 			loadData: async () => {
@@ -579,11 +618,13 @@ export default class LucentGlassStudio extends Plugin {
 				return JSON.parse(text) as unknown;
 			},
 			saveData: (d) => this.saveData(d),
-			backupBroken: async () => {
-				const d = new Date();
-				const p = (n: number) => String(n).padStart(2, "0");
-				const name = `data.broken-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.json`;
-				await adapter.copy(file, normalizePath(`${this.manifest.dir}/${name}`));
+			backupBroken: () => copyAs("data.broken"),
+			backupBeforeLoad: async () => {
+				if (await adapter.exists(file)) await copyAs("data.before-load");
+			},
+			stamp: async () => {
+				const st = await adapter.stat(file);
+				return st ? `${st.mtime}:${st.size}` : "none";
 			},
 			loadLocal: (key) => this.app.loadLocalStorage(key) as unknown,
 			saveLocal: (key, data) => this.app.saveLocalStorage(key, data),

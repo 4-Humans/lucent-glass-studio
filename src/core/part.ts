@@ -90,6 +90,8 @@ export abstract class Part extends Component {
 	abstract readonly id: string;
 	abstract readonly where: Where;
 	private docs = new Map<Document, Array<() => void>>();
+	/** Timers and frames of each window's work, taken away with the window or the part (Codex and DeepSeek 15.12, п. 12). */
+	private sched = new Map<Document, { win: Window; t: Set<number>; f: Set<number> }>();
 
 	constructor(protected ctx: PartContext) {
 		super();
@@ -119,6 +121,44 @@ export abstract class Part extends Component {
 				console.error(`Lucent Glass Studio: part ${this.id}`, e);
 			}
 		}
+		const s = this.sched.get(doc);
+		this.sched.delete(doc);
+		if (s) {
+			for (const id of s.t) s.win.clearTimeout(id);
+			for (const id of s.f) s.win.cancelAnimationFrame(id);
+		}
+	}
+
+	private schedOf(win: Window): { win: Window; t: Set<number>; f: Set<number> } | null {
+		const doc = win.document;
+		if (!this.docs.has(doc)) return null;
+		let s = this.sched.get(doc);
+		if (!s) this.sched.set(doc, (s = { win, t: new Set(), f: new Set() }));
+		return s;
+	}
+
+	/** A timer of the work in this window: never runs after the part left the window (0 when it already has). */
+	protected later(win: Window, fn: () => void, ms: number): number {
+		const s = this.schedOf(win);
+		if (!s) return 0;
+		const id = win.setTimeout(() => {
+			s.t.delete(id);
+			if (this.sched.get(win.document) === s) fn();
+		}, ms);
+		s.t.add(id);
+		return id;
+	}
+
+	/** The next frame of this window, for the work in it: never runs after the part left the window (0 when it already has). */
+	protected frame(win: Window, fn: (time: number) => void): number {
+		const s = this.schedOf(win);
+		if (!s) return 0;
+		const id = win.requestAnimationFrame((time) => {
+			s.f.delete(id);
+			if (this.sched.get(win.document) === s) fn(time);
+		});
+		s.f.add(id);
+		return id;
 	}
 
 	onunload(): void {

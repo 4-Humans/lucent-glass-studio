@@ -201,6 +201,8 @@ export class TabSwitch extends Part {
 					let im: HTMLImageElement | null = null;
 					for (let i = 0; i < 12 && !im; i++) {
 						await sleep(i ? 150 : 120);
+						// The part went off while waiting: no more reading or drawing (DeepSeek 15.12, п. 12).
+						if (!live) return;
 						try {
 							const { img, fp } = await fingerprint(file());
 							if (g.pre && fp === g.pre && i < 11) continue;
@@ -270,6 +272,8 @@ export class TabSwitch extends Part {
 		const iv = win.setInterval(tick, 400);
 		undo(() => {
 			live = false;
+			// The pictures of graph tabs kept for the switcher go with the part (DeepSeek 15.12, п. 12).
+			graphs.clear();
 			win.clearInterval(iv);
 			for (const r of refs) w.offref(r);
 		});

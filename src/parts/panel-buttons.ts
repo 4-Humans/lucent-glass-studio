@@ -151,7 +151,8 @@ export class PanelButtons extends Part {
 		let live = true;
 		const run = () => {
 			if (!live) return;
-			for (const c of Array.from(done.keys()) as HTMLElement[]) if (!c.isConnected) done.delete(c);
+			// A panel gone from the page: its own changes are taken back too, not only forgotten (DeepSeek 15.12, п. 11).
+			for (const c of Array.from(done.keys()) as HTMLElement[]) if (!c.isConnected) undoOne(c);
 			if (!mobile()) {
 				for (const c of Array.from(done.keys()) as HTMLElement[]) undoOne(c);
 				return;
@@ -159,19 +160,17 @@ export class PanelButtons extends Part {
 			ws.iterateRootLeaves(setup);
 		};
 		// A tab's view (graph ↔ note) changes without a change of leaf: again on the next frame and later.
-		const timers: number[] = [];
 		const later = () => {
 			run();
-			win.requestAnimationFrame(run);
-			timers.push(win.setTimeout(run, 300));
-			if (timers.length > 20) timers.splice(0, 10);
+			// Taken away with the part (Part.frame / later): none is lost from a list any more (DeepSeek 15.12, п. 11).
+			this.frame(win, run);
+			this.later(win, run, 300);
 		};
 		const refs = ["active-leaf-change", "layout-change", "file-open"].map((n) => ws.on(n, later));
 		run();
 		undo(() => {
 			live = false;
 			for (const r of refs) ws.offref(r);
-			for (const tm of timers) win.clearTimeout(tm);
 			for (const c of Array.from(done.keys()) as HTMLElement[]) undoOne(c);
 		});
 	}

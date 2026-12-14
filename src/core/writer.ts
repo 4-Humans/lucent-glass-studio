@@ -34,6 +34,9 @@ export class Writer {
 	private last: Paint | null = null;
 	/** Variables set straight on <body> while a slider is dragged; cleared on the next full paint. */
 	private live = new Map<string, string>();
+	/** What <body> held in its own style for a dragged variable before the drag (someone else's value, with its
+	 *  priority): given back when the drag ends, instead of being taken away (Codex 15.12, п. 13). */
+	private before = new Map<Document, Map<string, { v: string; prio: string }>>();
 
 	attach(doc: Document): void {
 		if (this.docs.has(doc)) return;
@@ -79,6 +82,9 @@ export class Writer {
 	setLive(name: string, value: string, cls?: string): void {
 		this.live.set(name, value);
 		for (const d of this.docs.keys()) {
+			let kept = this.before.get(d);
+			if (!kept) this.before.set(d, (kept = new Map<string, { v: string; prio: string }>()));
+			if (!kept.has(name)) kept.set(name, { v: d.body.style.getPropertyValue(name), prio: d.body.style.getPropertyPriority(name) });
 			d.body.style.setProperty(name, value, "important");
 			if (cls && !d.body.classList.contains(cls)) d.body.classList.add(cls);
 		}
@@ -94,7 +100,7 @@ export class Writer {
 		const kept: Array<[string, string]> = [];
 		for (const n of this.live.keys()) {
 			kept.push([n, body.style.getPropertyValue(n)]);
-			body.style.removeProperty(n);
+			this.giveBack(doc, n, false);
 		}
 		if (sheet) sheet.disabled = true;
 		const out: Record<string, string> = {};
@@ -134,7 +140,7 @@ export class Writer {
 			sheet.replaceSync(text);
 			if (!doc.adoptedStyleSheets.includes(sheet)) doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
 		}
-		for (const name of this.live.keys()) doc.body.style.removeProperty(name);
+		for (const name of this.live.keys()) this.giveBack(doc, name, true);
 		const body = doc.body;
 		const want = new Set(p.classes);
 		for (const c of p.owned) if (!want.has(c) && body.classList.contains(c)) body.classList.remove(c);
@@ -145,7 +151,17 @@ export class Writer {
 		const sheet = this.docs.get(doc);
 		if (sheet) doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((x) => x !== sheet);
 		this.docs.set(doc, null);
-		for (const name of this.live.keys()) doc.body.style.removeProperty(name);
+		for (const name of this.live.keys()) this.giveBack(doc, name, true);
+		this.before.delete(doc);
 		doc.body.classList.remove(...owned);
+	}
+
+	/** The dragged variable off <body>, and what was there before it back; `done`: the drag is over for this window. */
+	private giveBack(doc: Document, name: string, done: boolean): void {
+		const kept = this.before.get(doc);
+		const was = kept?.get(name);
+		if (was && was.v) doc.body.style.setProperty(name, was.v, was.prio);
+		else doc.body.style.removeProperty(name);
+		if (done) kept?.delete(name);
 	}
 }

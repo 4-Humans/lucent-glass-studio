@@ -23,7 +23,7 @@ import { FIELD_KINDS, FIELD_COLORS, IMAGE_EXT, type FieldKind } from "../core/fi
 import { settingLive } from "../core/paint";
 import { readability, readsWell, isPoor, neededVeil, type ReadInput, type ReadResult } from "../core/readable";
 import { currentSide, mainDoc } from "../core/mode";
-import { elIn } from "../core/part";
+import { elIn, lessMotion } from "../core/part";
 import type LucentGlassStudio from "../main";
 
 export interface RowHost {
@@ -131,21 +131,59 @@ function setDesc(s: Setting, text: string, advice: string | null, extra?: (frag:
 	);
 }
 
+/** What each row's ↺ shows (by the row's name: its description changes with the value) and when it began to change. */
+const backWas = new Map<string, { show: boolean; at: number }>();
+
 /**
- * An empty place of the same size as ↺, for a row that has nothing to give back (a button «Сохранить», «Загрузить»):
- * every element of the tab then ends on one line, and ↺ appears to the right of it without moving anything
- * (owner 11.12 00:59, «способ 1»). Never seen, never focused, never clicked.
+ * ↺ «Вернуть значение по умолчанию» takes room only while the value is not our advice (owner 14.12 18:49 and 15.12,
+ * the same on every device): with the advice the control stands at the right edge, a change brings ↺ in over 350 ms
+ * and moves the control aside, ↺ goes in 250 ms (the theme's fold timings, styles.css). Obsidian draws the row anew
+ * on every change, sometimes twice in a row, so a new row starts as the old one was and goes on from the time already
+ * passed (a negative delay), its width measured first so the motion is the button's own width. The durations in
+ * styles.css are the theme's --lg-fold-in / --lg-fold-out.
  */
-export function emptySlot(s: Setting): void {
-	s.addExtraButton((b) => {
-		const el = b.extraSettingsEl;
-		el.addClass("lgs-advice-back", "lgs-hidden", "lgs-slot");
-		el.setAttr("aria-hidden", "true");
-		el.setAttr("tabindex", "-1");
+export function showBack(s: Setting, btn: HTMLElement, show: boolean): void {
+	const key = s.nameEl.textContent ?? "";
+	const last = backWas.get(key);
+	const now = Date.now();
+	const at = !last ? -Infinity : last.show !== show ? now : last.at;
+	backWas.set(key, { show, at });
+	const doc = btn.doc;
+	// The times of the motion table, not read from the theme: reading a style here would draw the new button once
+	// in its final state before the start state is set, and it would then move the wrong way.
+	const span = show ? 350 : 250;
+	if (!(now - at < span) || lessMotion(doc) || lessMotion(mainDoc())) {
+		btn.toggleClass("lgs-hidden", !show);
+		return;
+	}
+	btn.toggleClass("lgs-hidden", show);
+	const win = btn.win;
+	const still = () => btn.isConnected && !lessMotion(doc) && !lessMotion(mainDoc());
+	win.requestAnimationFrame(() => {
+		// Gone or «Less motion» turned on meanwhile: the end state at once (Codex 15.12 повторно, п. 13).
+		if (!still()) { btn.toggleClass("lgs-hidden", !show); return; }
+		btn.addClass("lgs-measure");
+		btn.removeClass("lgs-hidden");
+		const w = btn.offsetWidth;
+		// Nothing to measure (the row is not drawn): the end state at once, never a button of width 0 (DeepSeek 15.12 повторно, п. 6).
+		if (!w) {
+			btn.removeClass("lgs-measure");
+			btn.toggleClass("lgs-hidden", !show);
+			return;
+		}
+		btn.toggleClass("lgs-hidden", show);
+		void btn.offsetWidth;
+		btn.removeClass("lgs-measure");
+		btn.setCssProps({ "--lgs-back-w": `${w}px` });
+		win.requestAnimationFrame(() => {
+			if (!still()) { btn.toggleClass("lgs-hidden", !show); return; }
+			btn.setCssProps({ "--lgs-back-skip": `${-Math.min(span, Math.max(0, Date.now() - at))}ms` });
+			btn.toggleClass("lgs-hidden", !show);
+		});
 	});
 }
 
-/** ↺ «Вернуть значение по умолчанию»: kept in its place but hidden while the value is our advice, so the row does not jump. */
+/** ↺ «Вернуть значение по умолчанию»: there while the value is not our advice. */
 function backButton(s: Setting, show: boolean, onClick: () => void): HTMLElement {
 	let el: HTMLElement | null = null;
 	s.addExtraButton((b) => {
@@ -154,7 +192,7 @@ function backButton(s: Setting, show: boolean, onClick: () => void): HTMLElement
 	});
 	const btn = el as unknown as HTMLElement;
 	btn.addClass("lgs-advice-back");
-	btn.toggleClass("lgs-hidden", !show);
+	showBack(s, btn, show);
 	return btn;
 }
 
@@ -292,8 +330,7 @@ function toggleRow(h: RowHost, def: ToggleDef): SettingDefinition {
 					h.update();
 				}),
 			);
-			// No ↺ at a switch: one click puts it back (owner 11.12 01:00). Only its place, so the edge stays even.
-			emptySlot(s);
+			// No ↺ at a switch: one click puts it back (owner 11.12 01:00).
 		},
 	};
 }
@@ -578,7 +615,6 @@ function fieldImageRow(h: RowHost): SettingDefinition {
 					}).open();
 				}),
 			);
-			emptySlot(s);
 		},
 	};
 }
@@ -958,7 +994,6 @@ export function accentRow(h: RowHost, info: () => AccentInfo): SettingDefinition
 			// The colour popup sends «change» to our circle when it closes: the row shows the new name at once.
 			input.addEventListener("change", () => h.update());
 			box.createSpan({ cls: "lgs-accent-name", text: a.preset ?? t("set.accent.own", { hex: a.hex.toUpperCase() }) });
-			emptySlot(s);
 		},
 	};
 }
@@ -1127,7 +1162,6 @@ export function switchTryRow(h: RowHost): SettingDefinition {
 			h.hint(s, "switch.try.hint");
 			s.settingEl.addClass("lgs-row");
 			new ToggleComponent(s.controlEl).setValue(true);
-			emptySlot(s);
 		},
 	};
 }
@@ -1147,7 +1181,6 @@ export function hapticsTryRow(): SettingDefinition {
 			new SliderComponent(s.controlEl).setLimits(0, 10, 1).setValue(5);
 			new ButtonComponent(s.controlEl).setButtonText(t("haptics.try.button"));
 			new ButtonComponent(s.controlEl).setButtonText(t("haptics.try.danger")).setDestructive();
-			emptySlot(s);
 		},
 	};
 }

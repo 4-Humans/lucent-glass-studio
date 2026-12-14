@@ -58,6 +58,8 @@ export class OutsideClose extends Part {
 			closing.add(p);
 			const times = foldTimes(doc);
 			const a = p.animate([{ opacity: 1 }, { opacity: 0 }], { duration: times.out, easing: "ease-in", fill: "forwards" });
+			// Kept even when the part goes meanwhile: the close the person asked for ends, and the panel does not stay
+			// see-through (the move holds its last frame until it is cancelled here).
 			a.addEventListener("finish", () => {
 				own(() => btn.click());
 				a.cancel();

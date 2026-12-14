@@ -36,7 +36,10 @@ export class ThemeSwitchHint extends Part {
 		const key = cmd.callback ? "callback" : cmd.checkCallback ? "checkCallback" : null;
 		if (!key) return;
 
+		// The later marks of a call made just before the part went do nothing (DeepSeek 15.12, п. 11).
+		let live = true;
 		const tag = () => {
+			if (!live) return;
 			const d = activeDocument;
 			const B = d.body;
 			if (!B.classList.contains("is-phone") && !B.classList.contains("is-tablet")) return;
@@ -61,6 +64,7 @@ export class ThemeSwitchHint extends Part {
 			},
 		});
 		undo(() => {
+			live = false;
 			unpatch();
 			for (const d of new Set([doc, activeDocument]))
 				for (const p of Array.from(d.querySelectorAll(".prompt.lg-theme-switch"))) p.classList.remove("lg-theme-switch");

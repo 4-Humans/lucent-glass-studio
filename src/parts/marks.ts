@@ -63,13 +63,11 @@ const up = (el: Element, n: number): Element | null => {
 };
 const ups = (d: Document, sel: string, n: number): Element[] => Array.from(d.querySelectorAll(sel)).map((e) => up(e, n)).filter((x): x is Element => x !== null);
 
-const BODY_MARKS: ReadonlyArray<[string, (doc: Document) => boolean]> = [
-	["lg-m-root-graph", (d) => rootType(d) === "graph"],
-	["lg-m-root-empty", (d) => rootType(d) === "empty"],
-	["lg-m-root-other", (d) => {
-		const t = rootType(d);
-		return t !== null && t !== "graph" && t !== "empty";
-	}],
+/** Body marks; `root` is rootType() of the pass, read once (Codex 15.12, п. 11). */
+const BODY_MARKS: ReadonlyArray<[string, (doc: Document, root: string | null) => boolean]> = [
+	["lg-m-root-graph", (_d, t) => t === "graph"],
+	["lg-m-root-empty", (_d, t) => t === "empty"],
+	["lg-m-root-other", (_d, t) => t !== null && t !== "graph" && t !== "empty"],
 	["lg-m-graph-ctl", (d) => d.querySelector(".workspace-leaf.mod-active .graph-controls:not(.is-close)") !== null],
 	["lg-m-tab-switcher", (d) => Array.from(d.body.children).some((c) => c.classList.contains("mobile-tab-switcher"))],
 	["lg-m-gw-open", (d) => d.querySelector(".gistwise-panel.is-phone:not(.is-active):not(.is-collapsed):not(.lg-gw-ghost)") !== null],
@@ -130,7 +128,8 @@ export class Marks extends Part {
 		const marked = new Map<string, Set<Element>>();
 		const apply = () => {
 			const body = doc.body;
-			for (const [cls, test] of BODY_MARKS) body.classList.toggle(cls, test(doc));
+			const root = rootType(doc);
+			for (const [cls, test] of BODY_MARKS) body.classList.toggle(cls, test(doc, root));
 			// the settings window drops its background: the page under the body too (theme: html.lg-m-pop-clear)
 			doc.documentElement.classList.toggle("lg-m-pop-clear", body.classList.contains("is-popout-modal") && body.classList.contains("lg-pop-clear"));
 			for (const [cls, find] of MARKS) {
@@ -149,12 +148,41 @@ export class Marks extends Part {
 			if (r.type === "attributes" && r.attributeName === "style") return !(t?.classList.contains("bases-search-row") ?? false);
 			return false;
 		};
+		/* A few passes a frame at most (Codex and DeepSeek 15.12, п. 10): the first changes of a frame are marked at once,
+		   before the frame is drawn, as before; when a busy window changes more often than that in one frame, the rest is
+		   marked together by one pass in the frame's own time (requestAnimationFrame) instead of a pass for each. */
+		const PER_FRAME = 3;
+		let passes = 0;
+		let fresh = 0;
+		let later = 0;
+		const pass = () => {
+			apply();
+			passes++;
+			if (!fresh)
+				fresh = win.requestAnimationFrame(() => {
+					fresh = 0;
+					passes = 0;
+				});
+		};
 		const mo = new win.MutationObserver((list) => {
 			if (list.every(quiet)) return;
-			apply();
+			if (passes < PER_FRAME) {
+				pass();
+				return;
+			}
+			if (!later)
+				later = win.requestAnimationFrame(() => {
+					later = 0;
+					// Counted with the passes of the new frame (Codex 15.12 повторно, п. 14).
+					pass();
+				});
+		});
+		undo(() => {
+			if (fresh) win.cancelAnimationFrame(fresh);
+			if (later) win.cancelAnimationFrame(later);
 		});
 		mo.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ["class", "placeholder", "style", "data-type", "data-lg-tab"] });
-		apply();
+		pass();
 
 		// File tree: while the pointer is over a row other than the active one, the active row lets go of its tile
 		// (as `.nav-files-container:has(.tree-item-self.is-clickable:hover)`).

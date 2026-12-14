@@ -37,7 +37,7 @@ export { sectionName } from "../src/parts/settings-tab-title";
 export { promptKind, withoutMarks } from "../src/parts/marks";
 export { STRONG_CSS } from "../src/parts/strong";
 export { markedWindow } from "../src/parts/settings-window-clear";
-export { withFrameless, snapAt, snapBounds, fillsScreen, inStrip, dragTo, exactDip, corrected } from "../src/parts/settings-window-clear";
+export { withFrameless, snapAt, snapBounds, fillsScreen, inStrip, dragTo, exactDip, corrected, isObsidianOpen } from "../src/parts/settings-window-clear";
 export { PRESETS as SETS, PRESET_IDS, layoutOf, presetsOf, presetAdvice, presetById, matchPreset } from "../src/core/presets";
 export { MARKS, NO_MARK, gapBetween, clampBox } from "../src/settings/place-mark";
 export { readability, neededVeil, isPoor, inkOver, mixOklab, contrast as wcag, POOR, TARGET_TEXT, TARGET_LINK } from "../src/core/readable";

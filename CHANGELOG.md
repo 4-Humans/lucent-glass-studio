@@ -2,6 +2,16 @@
 
 What changed in each version of Lucent Glass Studio, newest first. The same notes are on the [Releases](https://github.com/4-Humans/lucent-glass-studio/releases) page.
 
+## 0.9.0 (2026-12-15)
+
+Release candidate for 1.0.
+
+- **↺ only when it is needed.** The button that brings back our recommended value now shows only when the value differs from it. It comes in over 350 ms and leaves over 250 ms, the control beside it moving along; with less motion it appears at once. The empty places beside action buttons are gone.
+- **Safer settings with Sync.** Before a write the plugin checks that data.json is still the file it read; when another device changed it meanwhile, it reads it again and keeps both changes. An unreadable file is no longer taken for a broken one, and nothing is written over it.
+- **Load from file.** Only a whole saved file is accepted. A copy of the current settings is made first, and nothing changes when the settings file cannot be written.
+- **Cleaner unload.** Timers, window changes and attributes of other plugins go back when Lucent Glass Studio is turned off.
+- **Less work.** The marks for the theme run at most a few times a frame, and the sliders no longer search the page on every change.
+
 ## 0.4.2 (2026-12-14)
 
 Goes with Lucent Glass 0.4.3, whose stylesheet now passes the directory's CSS checks.

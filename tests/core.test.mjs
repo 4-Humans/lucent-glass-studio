@@ -6,15 +6,36 @@ globalThis.window = globalThis;
 const L = await import("./core.bundle.mjs");
 
 function fakeHost(initial) {
+	// The file's «date»: a number that grows with every change of the file (as its mtime would).
+	let file = initial;
+	let version = 1;
 	const h = {
-		file: initial,
+		get file() {
+			return file;
+		},
+		set file(v) {
+			file = v;
+			version++;
+		},
+		/** A read that gives other text while the file itself (its date) stays the same. */
+		quiet(v) {
+			file = v;
+		},
 		writes: [],
 		backups: 0,
+		beforeLoad: 0,
 		local: {},
 		fail: false,
 		async loadData() {
 			if (h.file === "THROW") throw new SyntaxError("bad json");
+			if (h.file === "FAIL") throw new Error("disk busy");
 			return h.file ?? null;
+		},
+		async stamp() {
+			return h.file === null || h.file === undefined ? "none" : String(version);
+		},
+		async backupBeforeLoad() {
+			h.beforeLoad++;
 		},
 		async saveData(d) {
 			if (h.fail) throw new Error("disk");
@@ -161,18 +182,18 @@ test("export and import (Р6)", async () => {
 	const text = a.exportJson();
 	const b = new L.Store(fakeHost(null), 0);
 	await b.load();
-	assert.equal(b.importJson("not json"), "bad");
-	assert.equal(b.importJson(JSON.stringify({ schema: 1 })), "bad", "a file without our mark is refused");
-	assert.equal(b.importJson(JSON.stringify({ app: "lucent-glass-studio", schema: 42 })), "newer");
-	assert.equal(b.importJson(text), "ok");
+	assert.equal(await b.importJson("not json"), "bad");
+	assert.equal(await b.importJson(JSON.stringify({ schema: 1 })), "bad", "a file without our mark is refused");
+	assert.equal(await b.importJson(JSON.stringify({ app: "lucent-glass-studio", schema: 42 })), "newer");
+	assert.equal(await b.importJson(text), "ok");
 	assert.equal(b.stored("lessMotion", "dark"), true);
 	assert.equal(b.view("light"), "v2-light");
 	assert.equal(b.shared.app, undefined, "the file mark is not kept in data.json");
 	// Step 6 (Codex п. 4): «__proto__» in a crafted file does not become the prototype of the values.
 	const c = new L.Store(fakeHost(null), 0);
 	await c.load();
-	const evil = '{"app":"lucent-glass-studio","schema":1,"common":{"__proto__":{"lessMotion":"yes"}},"dark":{"values":{"__proto__":{"glass":9999}}},"light":{}}';
-	assert.equal(c.importJson(evil), "ok");
+	const evil = '{"app":"lucent-glass-studio","schema":1,"common":{"__proto__":{"lessMotion":"yes"}},"dark":{"view":"v1-dark","values":{"__proto__":{"glass":9999}}},"light":{"view":"v1-light","values":{}}}';
+	assert.equal(await c.importJson(evil), "ok");
 	assert.equal(Object.getPrototypeOf(c.shared.common), Object.prototype);
 	assert.equal(Object.getPrototypeOf(c.shared.dark.values), Object.prototype);
 	assert.equal(c.stored("lessMotion", "dark"), undefined);
@@ -1053,8 +1074,8 @@ test("Store: the echo of an older write of ours is not taken for a change from o
 	const first = JSON.parse(JSON.stringify(h.file));
 	s.set("lessMotion", "dark", true);
 	await s.flush();
-	// Obsidian reports the first write back after the second one was made.
-	h.file = first;
+	// Obsidian reports the first write back after the second one was made (the file is still the second one).
+	h.quiet(first);
 	assert.equal(await s.loadExternal(), false);
 	assert.equal(s.stored("lessMotion", "dark"), true, "the second change stays");
 });
@@ -1300,4 +1321,146 @@ test("strong: the theme's last !important live in the plugin, eight of them", ()
 	assert.equal((L.STRONG_CSS.match(/!important/g) || []).length, 8);
 	assert.ok(L.STRONG_CSS.includes("contain:none!important"));
 	assert.ok(L.STRONG_CSS.includes(".lg-less-motion *::after"));
+});
+
+// ---- 1.0 (Codex and DeepSeek 15.12) ----
+
+test("import: only a whole saved file; nothing changes when it cannot be written; a copy first (Codex 15.12, п. 2, 5)", async () => {
+	const a = new L.Store(fakeHost(null), 0);
+	await a.load();
+	a.set("lessMotion", "dark", true);
+	const whole = a.exportJson();
+	const h = fakeHost(null);
+	const b = new L.Store(h, 0);
+	await b.load();
+	b.setView("dark", "v2-dark");
+	await b.flush();
+	assert.equal(await b.importJson(JSON.stringify({ app: "lucent-glass-studio", schema: 1 })), "bad", "parts missing: refused");
+	assert.equal(await b.importJson(JSON.stringify({ app: "lucent-glass-studio", schema: 1, common: [], dark: { view: "v1-dark", values: {} }, light: { view: "v1-light", values: {} } })), "bad", "a part of the wrong kind");
+	assert.equal(await b.importJson(JSON.stringify({ app: "lucent-glass-studio", schema: 1, common: {}, dark: { view: "v1-dark" }, light: { view: "v1-light", values: {} } })), "bad", "values missing");
+	assert.equal(b.view("dark"), "v2-dark", "nothing changed by the refused files");
+	assert.equal(h.beforeLoad, 0);
+	assert.equal(await b.importJson(whole), "ok");
+	assert.equal(h.beforeLoad, 1, "a copy of the settings as they were is made first");
+	// A newer file on this device: a load changes nothing, not even in memory.
+	const hn = fakeHost({ schema: 5, common: {}, dark: { view: "v2-dark" }, light: { view: "v2-light" } });
+	const n = new L.Store(hn, 0);
+	await n.load();
+	assert.equal(await n.importJson(whole), "locked");
+	assert.equal(n.view("dark"), "v2-dark");
+	assert.equal(n.stored("lessMotion", "dark"), undefined);
+	// The copy cannot be made: nothing changes.
+	const hc = fakeHost(null);
+	const c = new L.Store(hc, 0);
+	await c.load();
+	c.setView("dark", "v2-dark");
+	await c.flush();
+	hc.backupBeforeLoad = async () => {
+		throw new Error("no room");
+	};
+	assert.equal(await c.importJson(whole), "nocopy");
+	assert.equal(c.view("dark"), "v2-dark");
+});
+
+test("export keeps settings of newer versions (DeepSeek 15.12, п. 15)", async () => {
+	const h = fakeHost({ schema: 1, common: { futureThing: 7 }, dark: { view: "v1-dark", values: {} }, light: { view: "v1-light", values: {} }, later: { a: 1 } });
+	const s = new L.Store(h, 0);
+	await s.load();
+	const out = JSON.parse(s.exportJson());
+	assert.equal(out.app, "lucent-glass-studio");
+	assert.equal(out.common.futureThing, 7);
+	assert.deepEqual(out.later, { a: 1 });
+});
+
+test("Store: a file that cannot be read is never written over; a broken one only after its own copy (Codex 15.12, п. 3)", async () => {
+	const h = fakeHost("FAIL");
+	const s = new L.Store(h, 0);
+	await s.load();
+	assert.equal(s.status, "unreadable");
+	assert.equal(h.backups, 0, "not a broken file: no copy");
+	s.set("lessMotion", "dark", true);
+	await s.flush();
+	assert.equal(h.writes.length, 0, "nothing written over a file that could not be read");
+	// Broken: copied; then Sync brings another broken file: the copy does not count for it.
+	const hb = fakeHost("THROW");
+	const b = new L.Store(hb, 0);
+	await b.load();
+	assert.equal(hb.backups, 1);
+	hb.file = "THROW"; // another broken file (a new date)
+	b.set("lessMotion", "dark", true);
+	await b.flush();
+	assert.equal(hb.writes.length, 0, "not written over a broken file that was not copied");
+	assert.equal(hb.backups, 2, "that file got its own copy");
+	b.set("lessMotion", "dark", false);
+	await b.flush();
+	assert.equal(hb.writes.length, 1, "after its copy, the change is written");
+	// A file that cannot be read at the time of a write: the change waits.
+	const hw = fakeHost(null);
+	const w = new L.Store(hw, 0);
+	await w.load();
+	hw.file = "FAIL";
+	w.set("lessMotion", "dark", true);
+	await w.flush();
+	assert.equal(hw.writes.length, 0);
+	assert.equal(w.unsaved, true);
+});
+
+test("Store: our own write is told by the file's date, not by its text (Codex and DeepSeek 15.12, п. 4)", async () => {
+	const h = fakeHost(null);
+	const s = new L.Store(h, 100000);
+	await s.load();
+	s.setView("dark", "v2-dark");
+	await s.flush();
+	const a = JSON.parse(JSON.stringify(h.file));
+	s.setView("dark", "v1-dark");
+	await s.flush();
+	// Obsidian reports our write: the file is that very write (same date): nothing taken.
+	assert.equal(await s.loadExternal(), false);
+	// Another device writes back the text of our first write (a new date): taken.
+	h.file = a;
+	assert.equal(await s.loadExternal(), true);
+	assert.equal(s.view("dark"), "v2-dark");
+});
+
+test("Store: a file changed between the read and the write is read again before writing (Codex and DeepSeek 15.12, п. 1)", async () => {
+	const h = fakeHost(null);
+	const s = new L.Store(h, 100000);
+	await s.load();
+	s.setView("dark", "v1-dark");
+	await s.flush();
+	const load = h.loadData;
+	let n = 0;
+	h.loadData = async () => {
+		const got = await load();
+		n++;
+		if (n === 1) {
+			// Right after this read another device writes the file.
+			const other = JSON.parse(JSON.stringify(got));
+			other.common.showHints = false;
+			h.file = other;
+		}
+		return got;
+	};
+	s.setView("light", "v1-white");
+	await s.flush();
+	h.loadData = load;
+	assert.ok(n >= 2, "read again");
+	assert.equal(h.file.common.showHints, false, "the other device's change is kept");
+	assert.equal(h.file.light.view, "v1-white", "ours on top");
+});
+
+test("only Obsidian's own window.open is made see-through (Codex and DeepSeek 15.12, п. 9)", () => {
+	assert.equal(L.isObsidianOpen("about:blank", "token=abc,width=900,height=700,x=-450,y=-350,background=#101012"), true);
+	assert.equal(L.isObsidianOpen("about:blank", "token=abc,background=#101012"), true);
+	assert.equal(L.isObsidianOpen("https://example.com", "token=abc"), false, "a link");
+	assert.equal(L.isObsidianOpen("about:blank", "width=400,height=300"), false, "another plugin's window");
+	assert.equal(L.isObsidianOpen("about:blank", undefined), false);
+});
+
+test("import: a file with a look this version does not know is refused (Codex 15.12 повторно, п. 8)", async () => {
+	const h = fakeHost();
+	const s = new L.Store(h);
+	await s.load();
+	const bad = JSON.stringify({ app: "lucent-glass-studio", schema: 1, common: {}, dark: { view: "wrong", values: {} }, light: { view: "wrong", values: {} } });
+	assert.equal(await s.importJson(bad), "bad");
 });

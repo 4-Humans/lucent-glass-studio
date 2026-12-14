@@ -244,7 +244,13 @@ export class Sliders extends Part {
 			if (!rootsRaf) rootsRaf = win.requestAnimationFrame(findRoots);
 		};
 		undo(this.ctx.observer.onBodyChildren(doc, soon));
-		undo(this.ctx.observer.onWorkspaceClass(doc, soon));
+		// Only class changes that can bring graph controls (a leaf made active, the controls opened or closed): a class of
+		// anything else in the workspace, a line of a note too, no longer looks for roots (Codex 15.12, п. 12).
+		undo(
+			this.ctx.observer.onWorkspaceClass(doc, (el) => {
+				if (el.classList.contains("workspace-leaf") || el.closest(".graph-controls")) soon();
+			}),
+		);
 		this.onWorkspace(undo, "layout-change", soon);
 		findRoots();
 		undo(() => {
@@ -325,7 +331,7 @@ export class Sliders extends Part {
 		const onFocus = () => {
 			before = inp.value;
 			st.focused = inp;
-			st.win.requestAnimationFrame(() => {
+			this.frame(st.win, () => {
 				try {
 					inp.select();
 				} catch {
@@ -334,7 +340,7 @@ export class Sliders extends Part {
 			});
 			const sc = this.scroller(inp, st) ?? inp.closest(".graph-controls, .modal");
 			if (sc) st.ro.observe(sc);
-			for (const ms of REVEAL_AT) st.win.setTimeout(() => this.reveal(st), ms);
+			for (const ms of REVEAL_AT) this.later(st.win, () => this.reveal(st), ms);
 		};
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key === "Enter") {
@@ -420,7 +426,7 @@ export class Sliders extends Part {
 			native.classList.add("lg-sr-btn", "lg-sr-now");
 			const vis = () => native.classList.toggle("lg-sr-off", native.getAttribute("aria-disabled") === "true");
 			vis();
-			st.win.requestAnimationFrame(() => native.classList.remove("lg-sr-now"));
+			this.frame(st.win, () => native.classList.remove("lg-sr-now"));
 			const mo = new st.win.MutationObserver(vis);
 			mo.observe(native, { attributes: true, attributeFilter: ["aria-disabled"] });
 			return () => {
@@ -443,7 +449,7 @@ export class Sliders extends Part {
 		const off = () => Math.abs(Number(r.value) - def) <= tol;
 		const vis = () => btn.classList.toggle("lg-sr-off", off());
 		vis();
-		st.win.requestAnimationFrame(() => st.win.requestAnimationFrame(() => btn.classList.remove("lg-sr-now")));
+		this.frame(st.win, () => this.frame(st.win, () => btn.classList.remove("lg-sr-now")));
 		let anim = 0;
 		const fire = (type: string) => r.dispatchEvent(new Event(type, { bubbles: true }));
 		const go = (e: Event) => {

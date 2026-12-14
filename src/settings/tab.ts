@@ -14,7 +14,7 @@ import { settingLive } from "../core/paint";
 import { VIEWS, ADVICE_VIEW, viewById, type ViewId } from "../core/views";
 import { PRESETS as SETS, layoutOf, presetAdvice, presetsOf } from "../core/presets";
 import { saveToFile, loadFromFile } from "./io";
-import { accentRow, emptySlot, fieldColorsRow, fieldReadRow, fieldSampleRow, glassSampleRow, pickSampleRow, placesSampleRow, rowFor, sepSampleRow, textSampleRow, noteSampleRow, winColorsRow, winSampleRow, switchTryRow, hapticsTryRow, type AccentInfo, type RowHost } from "./rows";
+import { accentRow, showBack, fieldColorsRow, fieldReadRow, fieldSampleRow, glassSampleRow, pickSampleRow, placesSampleRow, rowFor, sepSampleRow, textSampleRow, noteSampleRow, winColorsRow, winSampleRow, switchTryRow, hapticsTryRow, type AccentInfo, type RowHost } from "./rows";
 import { PRESETS, hsl2rgb, rgb2hex } from "../parts/accent-picker";
 import { MARKS, PlaceMarks } from "./place-mark";
 import type LucentGlassStudio from "../main";
@@ -79,11 +79,11 @@ export class LgsSettingTab extends PluginSettingTab {
 				cls: "lgs-top",
 				items: [
 					// Only when the file is broken or newer: the row is left out, not hidden, so it can never show by mistake.
-					...(status === "broken" || status === "newer"
+					...(status === "broken" || status === "newer" || status === "unreadable"
 						? [
 								{
 									id: "status",
-									name: t(status === "broken" ? "tab.broken" : "tab.newer"),
+									name: t(status === "broken" ? "tab.broken" : status === "newer" ? "tab.newer" : "tab.unreadable"),
 									searchable: false,
 									render: (s: Setting) => {
 										s.settingEl.addClass("lgs-warn");
@@ -107,7 +107,6 @@ export class LgsSettingTab extends PluginSettingTab {
 						render: (s) => {
 							this.hint(s, "io.save.hint");
 							s.addButton((b) => b.setButtonText(t("io.save.button")).onClick(() => void saveToFile(this.app, p.store)));
-							emptySlot(s);
 						},
 					},
 					{
@@ -118,13 +117,17 @@ export class LgsSettingTab extends PluginSettingTab {
 							this.hint(s, "io.load.hint");
 							s.addButton((b) =>
 								b.setButtonText(t("io.load.button")).onClick(() =>
-									loadFromFile(b.buttonEl.doc, p.store, () => {
-										p.afterImport();
-										this.update();
-									}),
+									loadFromFile(
+										b.buttonEl.doc,
+										p.store,
+										() => {
+											p.afterImport();
+											this.update();
+										},
+										() => p.alive,
+									),
 								),
 							);
-							emptySlot(s);
 						},
 					},
 				],
@@ -525,7 +528,7 @@ export class LgsSettingTab extends PluginSettingTab {
 		});
 	}
 
-	/** «Вернуть совет»: a round arrow; kept in place but hidden while the value already is our advice. */
+	/** «Вернуть совет»: a round arrow, there only while the value is not our advice (showBack). */
 	private adviceButton(s: Setting, show: boolean, onClick: () => void): HTMLElement {
 		let el: HTMLElement | null = null;
 		s.addExtraButton((b) => {
@@ -534,7 +537,7 @@ export class LgsSettingTab extends PluginSettingTab {
 		});
 		const btn = el as unknown as HTMLElement;
 		btn.addClass("lgs-advice-back");
-		btn.toggleClass("lgs-hidden", !show);
+		showBack(s, btn, show);
 		return btn;
 	}
 
@@ -557,7 +560,6 @@ export class LgsSettingTab extends PluginSettingTab {
 					render: (s) => {
 						this.hint(s, "about.made.hint");
 						s.addButton((b) => b.setButtonText(t("about.site")).onClick(() => window.open("https://4humans.io")));
-						emptySlot(s);
 					},
 				},
 				// Shown once the theme is in Obsidian's catalog: a button to a page that is not there is not shown (owner's rule).
@@ -570,7 +572,6 @@ export class LgsSettingTab extends PluginSettingTab {
 								render: (s: Setting) => {
 									this.hint(s, "about.catalog.hint");
 									s.addButton((b) => b.setButtonText(t("about.catalog.button")).onClick(() => this.plugin.openThemePage()));
-									emptySlot(s);
 								},
 							},
 						]

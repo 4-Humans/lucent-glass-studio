@@ -77,12 +77,27 @@ export class StatusRoom extends Part {
 			const top = liftTop(p.getBoundingClientRect(), sb.getBoundingClientRect(), gap());
 			if (top === null) return;
 			const cur = parseFloat(p.style.getPropertyValue("--gistwise-top"));
-			if (Math.abs(cur - top) > 0.5) p.setCssProps({ "--gistwise-top": `${top}px` });
+			if (Math.abs(cur - top) > 0.5) {
+				// GistWise's own value from before is kept, to be given back (DeepSeek 15.12, п. 13).
+				if (!gwBefore.has(p)) gwBefore.set(p, p.style.getPropertyValue("--gistwise-top"));
+				const v = `${top}px`;
+				p.setCssProps({ "--gistwise-top": v });
+				gwOurs.set(p, v);
+			}
+		};
+		const gwBefore = new Map<HTMLElement, string>();
+		const gwOurs = new Map<HTMLElement, string>();
+		/** GistWise's panel gets its own place back, unless GistWise moved it itself since. */
+		const giveGW = () => {
+			for (const [p, was] of gwBefore) if (p.style.getPropertyValue("--gistwise-top") === gwOurs.get(p)) p.setCssProps({ "--gistwise-top": was });
+			gwBefore.clear();
+			gwOurs.clear();
 		};
 		const clear = () => {
 			for (const e of Array.from(doc.querySelectorAll(".lg-sb-hide"))) e.classList.remove("lg-sb-hide");
 			for (const e of Array.from(doc.querySelectorAll(".lg-sb-over"))) e.classList.remove("lg-sb-over");
 			B.setCssProps({ "--lg-sb-room": "" });
+			giveGW();
 		};
 
 		let raf = 0;

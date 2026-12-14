@@ -112,7 +112,8 @@ export class PopMotion extends Part {
 				copies.delete(c);
 			};
 			a.onfinish = a.oncancel = gone;
-			win.setTimeout(gone, d + 400);
+			// Without the part the copy goes at once (Part.later never runs then): see the part's undo.
+			if (!this.later(win, gone, d + 400)) gone();
 			if (last && last.c !== n && last.c.isConnected && win.performance.now() - last.t < 150) {
 				last.an.forEach((x) => x.cancel());
 				showModal(last.c, d);

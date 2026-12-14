@@ -62,9 +62,11 @@ export class FoldMotion extends Part {
 				const item = el.parentElement;
 				a.then(() => {
 					// Fast taps (п. 2 above): put the rows back if the group is open and Obsidian took them away.
-					doc.defaultView?.setTimeout(() => {
-						if (item && item.isConnected && !item.classList.contains("is-collapsed") && !el.isConnected) item.appendChild(el);
-					}, duration + 80);
+					const w = doc.defaultView;
+					if (w)
+						this.later(w, () => {
+							if (item && item.isConnected && !item.classList.contains("is-collapsed") && !el.isConnected) item.appendChild(el);
+						}, duration + 80);
 				});
 			}
 			return { ...opts, duration, easing: f.opening ? EASE_IN_MOTION : "ease-in" };
@@ -82,7 +84,7 @@ export class FoldMotion extends Part {
 			if (!isMobileBody(doc.body)) return;
 			const row = asElement(e.target)?.closest(TREE_ROW) ?? null;
 			if (!row) return;
-			win.requestAnimationFrame(() => {
+			this.frame(win, () => {
 				for (const x of [row, doc.querySelector(ACTIVE_FILE)]) {
 					const el = asHTMLElement(x);
 					if (!el) continue;

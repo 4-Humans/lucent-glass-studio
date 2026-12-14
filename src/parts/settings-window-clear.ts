@@ -50,6 +50,15 @@ export function withFrameless(features: unknown): string {
 	return f ? `${f},${FRAMELESS}` : FRAMELESS;
 }
 
+/**
+ * Pure: the window.open of Obsidian itself (its settings window, a window of notes): a blank page and Obsidian's own
+ * token among the features (stand 15.12: «about:blank», «token=…,width=900,…»). A link or another plugin's window is
+ * not taken for it (Codex and DeepSeek 15.12, п. 9).
+ */
+export function isObsidianOpen(url: unknown, features: unknown): boolean {
+	return url === "about:blank" && typeof features === "string" && /(^|,)\s*token=/.test(features);
+}
+
 export interface Area {
 	x: number;
 	y: number;
@@ -202,6 +211,9 @@ export class SettingsWindowClear extends Part {
 	/** Settings windows being closed by the settings themselves: their fill is not given back (stand 13.12: the window's
 	 *  last frame went solid dark, 7 times of 7, because the dark fill came back a moment before the window went). */
 	private closing = new WeakSet<Document>();
+	/** The native window each window this part opened got (Electron's window id), told by Electron as it was made: the
+	 *  window is found by it, not by its title or its place on the screen (Codex 15.12, п. 7). */
+	private nativeOf = new WeakMap<Window, number>();
 
 	protected onDoc(doc: Document, undo: (fn: () => void) => void): void {
 		if (doc === mainDoc()) {
@@ -214,6 +226,13 @@ export class SettingsWindowClear extends Part {
 		if ((doc.defaultView && this.frameless.has(doc.defaultView)) || doc.documentElement.classList.contains(CLEAR_CLASS)) {
 			doc.body.classList.add(CLEAR_CLASS);
 		}
+		// Taken away again whatever happens below (Codex and DeepSeek 15.12, п. 8: the class stayed when the window was
+		// not reached); a window that is closing keeps it to its last frame.
+		undo(() => {
+			if (this.closing.has(doc)) return;
+			doc.body.classList.remove(CLEAR_CLASS);
+			doc.documentElement.classList.remove(CLEAR_CLASS);
+		});
 		// A window that is closing keeps its see-through fill to the end (its last frame must not go dark).
 		const marks = doc.defaultView;
 		if (marks) {
@@ -254,8 +273,10 @@ export class SettingsWindowClear extends Part {
 			e.stopPropagation();
 			this.closing.add(doc);
 			doc.body.classList.add(LEAVING_CLASS);
-			// The main window's timer: a closing window may never run its own.
-			window.setTimeout(() => {
+			// The main window's timer: a closing window may never run its own. Taken away with the part: the plugin turned
+			// off meanwhile presses nothing (Codex 15.12, п. 9); the window then closes by its cross as Obsidian has it.
+			const press = window.setTimeout(() => {
+				pressTimers.delete(press);
 				passing = true;
 				try {
 					(cross as HTMLElement).click();
@@ -263,6 +284,13 @@ export class SettingsWindowClear extends Part {
 					passing = false;
 				}
 			}, foldTimes(doc).out);
+			pressTimers.add(press);
+		});
+		const pressTimers = new Set<number>();
+		undo(() => {
+			for (const id of pressTimers) window.clearTimeout(id);
+			pressTimers.clear();
+			doc.body.classList.remove(LEAVING_CLASS);
 		});
 		const remote = remoteModule();
 		const all = remote?.BrowserWindow?.getAllWindows;
@@ -272,6 +300,7 @@ export class SettingsWindowClear extends Part {
 		let stopped = false;
 		let found: NativeWindow | null = null;
 		let oldFill = "";
+		let oldMaterial = false;
 		let oldTitle = doc.title;
 		const mark = `lgs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 		const giveTitle = () => {
@@ -304,7 +333,10 @@ export class SettingsWindowClear extends Part {
 			);
 			// Obsidian names a window after its view as soon as the view is there (a graph: «Граф») and the mark is gone (stand
 			// 13.12: the graph's window was not found 3 times of 3): the window is also found by its place and size on the screen.
-			const at = i < 0 ? sameBounds(list, win) : i;
+			// The window Electron told of when this part opened it: found by its id first.
+			const id = this.nativeOf.get(win);
+			const byId = id === undefined ? -1 : list.findIndex((w) => w.id === id);
+			const at = byId >= 0 ? byId : i < 0 ? sameBounds(list, win) : i;
 			if (at < 0) {
 				if (doc.title !== mark) {
 					oldTitle = doc.title;
@@ -324,7 +356,10 @@ export class SettingsWindowClear extends Part {
 				if (oldFill === SEE_THROUGH) oldFill = "";
 				// Windows 11 puts its own dark backdrop (#202020 on the stand) under a see-through fill of a fresh window;
 				// material "none" takes it away (stand 13.12: without it the gap between the sheets stays dark grey).
-				w.setBackgroundMaterial?.("none");
+				if (w.setBackgroundMaterial) {
+					w.setBackgroundMaterial("none");
+					oldMaterial = true;
+				}
 				w.setBackgroundColor(SEE_THROUGH);
 				found = w;
 				doc.body.classList.add(CLEAR_CLASS);
@@ -349,7 +384,11 @@ export class SettingsWindowClear extends Part {
 			doc.documentElement.classList.remove(CLEAR_CLASS);
 			if (!w) return;
 			try {
-				if (!w.isDestroyed()) w.setBackgroundColor(oldFill || "#101012");
+				if (w.isDestroyed()) return;
+				// Obsidian's own fill of a new window when the one from before is not known (dark #101012, light #E2E3E8).
+				w.setBackgroundColor(oldFill || (doc.body.classList.contains("theme-light") ? "#E2E3E8" : "#101012"));
+				// Electron's own backdrop of a window, the one it had before (Codex 15.12, п. 8).
+				if (oldMaterial) w.setBackgroundMaterial?.("auto");
 			} catch {
 				// the window is already gone
 			}
@@ -413,6 +452,8 @@ export class SettingsWindowClear extends Part {
 		// must not become the kept size (stand 13.12: 907×707 grew to 909×709 after one drag).
 		let placedAt = 0;
 		let frame = 0;
+		// The second placing after a restore (onDouble), taken away with the part (Codex 15.12, п. 9).
+		let again = 0;
 		let mx = 0;
 		let my = 0;
 		const place = () => {
@@ -522,7 +563,9 @@ export class SettingsWindowClear extends Part {
 						placeExact(w, b);
 						// Windows ends its restore after us (stand 13.12: 910×710 instead of 907×707, or 2 px aside): once it
 						// is done, the place and size from before are put again.
-						win.setTimeout(() => {
+						if (again) win.clearTimeout(again);
+						again = win.setTimeout(() => {
+							again = 0;
 							if (w.isDestroyed() || w.isMaximized()) return;
 							placedAt = Date.now();
 							placeExact(w, b);
@@ -595,6 +638,7 @@ export class SettingsWindowClear extends Part {
 			doc.documentElement.removeEventListener("mouseleave", onLeave);
 			win.removeEventListener("resize", onResize);
 			if (frame) win.cancelAnimationFrame(frame);
+			if (again) win.clearTimeout(again);
 			drag = null;
 			body.classList.remove(OWN_DRAG_CLASS, DRAG_HOT_CLASS);
 		};
@@ -627,12 +671,24 @@ export class SettingsWindowClear extends Part {
 			}
 		};
 		let leaving = false;
+		// A close of the settings that waits for the theme's closing move: done at once when the part is taken away.
+		let pendingClose: { timer: number; run: () => void } | null = null;
 		// Obsidian gives the new window its own fill (#101012 dark, #E2E3E8 light) whatever the features say: stand 13.12,
 		// one frame (50–150 ms) of a solid box before the part reached the window. Electron tells of the window as soon as it
 		// is made: its fill goes see-through there, long before the window's page is loaded.
 		const app = remote.app;
 		let created: Created | null = null;
+		let createdTimer = 0;
+		// The page window the last claimed window.open gave, and the native window Electron told of for it: matched up
+		// whichever comes first.
+		let child: Window | null = null;
+		let nativeId: number | null = null;
+		const pair = () => {
+			if (child && nativeId !== null) part.nativeOf.set(child, nativeId);
+		};
 		const unCreated = () => {
+			if (createdTimer) window.clearTimeout(createdTimer);
+			createdTimer = 0;
 			if (created) {
 				try {
 					app?.removeListener?.("browser-window-created", created);
@@ -657,6 +713,10 @@ export class SettingsWindowClear extends Part {
 					return;
 				}
 				unCreated();
+				if (w.id !== undefined) {
+					nativeId = w.id;
+					pair();
+				}
 				try {
 					if (w.id !== undefined) part.firstFill.set(w.id, w.getBackgroundColor());
 					w.setBackgroundMaterial?.("none");
@@ -674,7 +734,8 @@ export class SettingsWindowClear extends Part {
 			}
 			/* The window is made in the main process and told of a moment later (stand: within 0,1 s). When it is never told
 			   of (the window was refused), the listener goes by itself: it never waits for the next window (Codex 0.4.0, п. 4). */
-			window.setTimeout(() => {
+			createdTimer = window.setTimeout(() => {
+				createdTimer = 0;
 				if (created === fn) unCreated();
 			}, 2000);
 		};
@@ -700,11 +761,13 @@ export class SettingsWindowClear extends Part {
 					doc.body.classList.add(LEAVING_CLASS);
 					// The main window's timer: a closing window may never run its own (stand 13.12: after the cross, Esc no
 					// longer moved until a restart — the flag stayed set).
-					window.setTimeout(() => {
+					const run = () => {
+						pendingClose = null;
 						leaving = false;
 						doc.body.classList.remove(LEAVING_CLASS);
 						next.apply(this, a);
-					}, foldTimes(doc).out);
+					};
+					pendingClose = { timer: window.setTimeout(run, foldTimes(doc).out), run };
 					return undefined;
 				};
 			},
@@ -723,27 +786,33 @@ export class SettingsWindowClear extends Part {
 		const unWin = around(window as unknown as { [k: string]: Fn }, {
 			open(next: Fn) {
 				return function (this: unknown, ...a: unknown[]) {
-					if (opening > 0 && !claimed) {
+					if (opening > 0 && !claimed && isObsidianOpen(a[0], a[1] === "_blank" ? a[2] : undefined)) {
 						claimed = true;
+						child = null;
+						nativeId = null;
 						watchCreated();
 						const b = [...a];
 						b[2] = withFrameless(b[2]);
-						let child: Window | null;
+						let got: Window | null;
 						try {
-							child = next.apply(this, b) as Window | null;
+							got = next.apply(this, b) as Window | null;
 						} catch (e) {
 							unCreated();
 							throw e;
 						}
-						if (!child) unCreated();
-						else part.frameless.add(child);
+						if (!got) unCreated();
+						else {
+							part.frameless.add(got);
+							child = got;
+							pair();
+						}
 						// The theme's picture must not show for a moment before the plugin reaches the new window.
 						try {
-							child?.document?.documentElement?.classList.add(CLEAR_CLASS);
+							got?.document?.documentElement?.classList.add(CLEAR_CLASS);
 						} catch {
 							// not reachable: the window simply shows its first frame as before
 						}
-						return child;
+						return got;
 					}
 					return next.apply(this, a);
 				};
@@ -754,6 +823,11 @@ export class SettingsWindowClear extends Part {
 			unWin();
 			unWs();
 			unOpen();
+			// A close that was waiting is done now, once, by Obsidian's own close.
+			if (pendingClose) {
+				window.clearTimeout(pendingClose.timer);
+				pendingClose.run();
+			}
 		});
 	}
 }

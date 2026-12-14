@@ -59,6 +59,8 @@ interface DocState {
 	tapT: number;
 	held: Set<Element>;
 	mos: Set<MutationObserver>;
+	/** Paused moves waiting for their frame: on unload each is let go at once (Codex 15.12 повторно, п. 4). */
+	rel: Set<() => void>;
 }
 
 /** Pure: is this the opening of a sheet (last frame on place or visible), or its leave? */
@@ -109,7 +111,7 @@ export class SheetMotion extends Part {
 	private ds(doc: Document): DocState {
 		let d = this.docState.get(doc);
 		if (!d) {
-			d = { pend: null, tg: null, tapT: 0, held: new Set(), mos: new Set() };
+			d = { pend: null, tg: null, tapT: 0, held: new Set(), mos: new Set(), rel: new Set() };
 			this.docState.set(doc, d);
 		}
 		return d;
@@ -204,7 +206,16 @@ export class SheetMotion extends Part {
 			if (late) {
 				if (cl.contains("modal")) this.st(el).openT = win.performance.now();
 				anim.pause();
-				win.requestAnimationFrame(() => win.requestAnimationFrame(() => anim.play()));
+				const go = () => {
+					d.rel.delete(go);
+					try {
+						anim.play();
+					} catch {
+						/* gone */
+					}
+				};
+				d.rel.add(go);
+				this.frame(win, () => this.frame(win, go));
 			}
 		});
 		return opt;
@@ -254,9 +265,9 @@ export class SheetMotion extends Part {
 				go();
 				return;
 			}
-			win.requestAnimationFrame(step);
+			this.frame(win, step);
 		};
-		win.requestAnimationFrame(step);
+		this.frame(win, step);
 	}
 
 	/** п. 135–136: hold the page move inside an open window until the page is drawn; one time for all its layers. */
@@ -267,7 +278,7 @@ export class SheetMotion extends Part {
 		const k0 = str(frames[0]?.transform);
 		if (!d.tg) {
 			const g: TabGroup = (d.tg = { list: [], page: null });
-			win.requestAnimationFrame(() => {
+			this.frame(win, () => {
 				if (d.tg === g) d.tg = null;
 				this.startTab(g, d);
 			});
@@ -322,7 +333,7 @@ export class SheetMotion extends Part {
 			targets.forEach((t) => t.removeClass("lgs-keep-layer"));
 		};
 		Promise.all(g.list.map((x) => x.finished.catch(() => undefined))).then(back, back);
-		win.setTimeout(back, 2000);
+		this.later(win, back, 2000);
 		let hold: Animation | null = null;
 		try {
 			hold = this.ctx.hooks.raw(el, [{ transform: "none", opacity: 0.001 }, { transform: "none", opacity: 0.001 }], { duration: 1e7 });
@@ -333,6 +344,23 @@ export class SheetMotion extends Part {
 		const t0 = win.performance.now();
 		let n = 0;
 		let lt = t0;
+		const release = () => {
+			d.rel.delete(release);
+			try {
+				hold?.cancel();
+			} catch {
+				/* gone */
+			}
+			for (const x of g.list) {
+				try {
+					x.currentTime = 0;
+					x.play();
+				} catch {
+					/* gone */
+				}
+			}
+		};
+		d.rel.add(release);
 		const step = () => {
 			n++;
 			const now = win.performance.now();
@@ -340,24 +368,12 @@ export class SheetMotion extends Part {
 			lt = now;
 			// Also wait while Obsidian still works on the page (a frame longer than 34 ms), but not past 0.3 s from the tap.
 			if (!el.isConnected || (n >= 2 && now - t0 >= PRE && (dt < 34 || now >= Math.max(t0 + PRE, (d.tapT || t0) + 300)))) {
-				try {
-					hold?.cancel();
-				} catch {
-					/* gone */
-				}
-				for (const x of g.list) {
-					try {
-						x.currentTime = 0;
-						x.play();
-					} catch {
-						/* gone */
-					}
-				}
+				release();
 				return;
 			}
-			win.requestAnimationFrame(step);
+			this.frame(win, step);
 		};
-		win.requestAnimationFrame(step);
+		this.frame(win, step);
 	}
 
 	/** п. 70: keep the last list of the list sheet, and put it back for the leave when Obsidian empties it first. */
@@ -386,7 +402,7 @@ export class SheetMotion extends Part {
 				sug.append(...mine);
 				sug.addClass("lgs-no-touch");
 				mo.takeRecords();
-				win.setTimeout(() => {
+				this.later(win, () => {
 					if (!s.closing) drop();
 				}, 600);
 			} else keep();
@@ -442,10 +458,10 @@ export class SheetMotion extends Part {
 						} catch {
 							/* no hold */
 						}
-						win.setTimeout(() => {
+						this.later(win, () => {
 							if (s.hid && !s.go) this.show(n);
 						}, 120);
-						win.setTimeout(() => {
+						this.later(win, () => {
 							if (!s.hid) return;
 							if (s.go) s.go();
 							else this.show(n);
@@ -455,6 +471,7 @@ export class SheetMotion extends Part {
 			}),
 		);
 		undo(() => {
+			for (const go of [...d.rel]) go();
 			for (const el of [...d.held]) this.show(el);
 			for (const mo of d.mos) {
 				mo.disconnect();
