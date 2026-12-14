@@ -2,6 +2,14 @@
 
 What changed in each version of Lucent Glass Studio, newest first. The same notes are on the [Releases](https://github.com/4-Humans/lucent-glass-studio/releases) page.
 
+## 0.4.1 (2026-12-14)
+
+Smaller fixes after the first review of Obsidian's community directory.
+
+- **Styles the Obsidian way.** Places that moved or sized a panel now use Obsidian's style helpers and CSS custom properties, and the plugin's stylesheet no longer forces any rule. Nothing changes in how it looks.
+- **Popout windows.** Code that works with a window now names it the way Obsidian asks for, so it behaves the same in every window.
+- **One place for device settings.** The colour picker keeps its HEX or RGB mode only in Obsidian's own storage.
+
 ## 0.4.0 (2026-12-14)
 
 The first public version.

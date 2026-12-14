@@ -141,7 +141,7 @@ export class FieldAboveKeyboard extends Part {
 			if (c.on) c.sc.removeEventListener("scroll", c.on);
 			c.on = null;
 		};
-		const setPad = (c: Cur) => c.sc.setCssProps({ "padding-bottom": c.pad > 0 ? `${c.base + c.pad}px` : c.inline });
+		const setPad = (c: Cur) => c.sc.setCssStyles({ paddingBottom: c.pad > 0 ? `${c.base + c.pad}px` : c.inline });
 
 		const place = () => {
 			const c = cur;

@@ -132,7 +132,7 @@ export class SelectSheet extends Part {
 		}, o);
 	}
 
-	private tabListHeight(doc: Document, win: Window & typeof globalThis, undo: (fn: () => void) => void): void {
+	private tabListHeight(doc: Document, win: typeof window, undo: (fn: () => void) => void): void {
 		const measure = () => {
 			doc.querySelectorAll(TAB_LIST).forEach((l) => {
 				const h = l.scrollHeight;

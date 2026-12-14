@@ -135,7 +135,7 @@ export class ThemeSettingsButton extends Part {
 		let frame = 0;
 		const tabEl = tab.containerEl;
 		if (tabEl) {
-			const win = (tabEl.win ?? window) as Window & typeof globalThis;
+			const win = (tabEl.win ?? window) as typeof window;
 			const mo = new win.MutationObserver(() => {
 				if (frame) return;
 				frame = win.setTimeout(() => {

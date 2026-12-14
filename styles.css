@@ -107,13 +107,14 @@
 }
 
 /* Parts of step 2 (motion). Restart a flash: the animation is off for one style read. */
-.lgs-anim-off {
-	animation: none !important;
+/* Weight without the important flag (the catalog warns about it): :not(#lgs-never) adds an id's weight, matches all. */
+.lgs-anim-off:not(#lgs-never) {
+	animation: none;
 }
 /* A leaving copy of a window or menu (computer) and the list copy of a leaving sheet (phone) take no touches. */
-.lg-pop-leaving,
-.lgs-no-touch {
-	pointer-events: none !important;
+.lg-pop-leaving:not(#lgs-never),
+.lgs-no-touch:not(#lgs-never) {
+	pointer-events: none;
 }
 /* Layers of a page move inside an open window keep their own layer while the page is drawn (phone). */
 .lgs-keep-layer {
@@ -121,9 +122,9 @@
 }
 
 /* Part «Ползунки» (step 2, chunk 3): the number field, the reset button, the grip. Selectors as in the inserts. */
-.lg-sn-hidden,
-.lgs-gone {
-	display: none !important;
+.lg-sn-hidden:not(#lgs-never),
+.lgs-gone:not(#lgs-never) {
+	display: none;
 }
 input.lg-slider-num {
 	box-sizing: content-box;
@@ -309,8 +310,8 @@ body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-tscroll.is-drag .lg-tscroll
 }
 /* Its row may wrap, so our button goes under the list and «Обзор». On the computer Obsidian's row wraps already; on the
    phone it did not (Xiaomi 13.12): the list shrank to its arrow and our button ran off the screen. */
-body .setting-item > .setting-item-control.lgs-theme-open-host {
-	flex-wrap: wrap !important;
+body .setting-item > .setting-item-control.lgs-theme-open-host:not(#lgs-never) {
+	flex-wrap: wrap;
 	row-gap: var(--size-4-2);
 }
 
@@ -848,9 +849,9 @@ body.lg-less-motion .lgs-win-tab .lgs-win-x:hover svg {
 
 /* Окно настроек без рамки: своё перетаскивание за верхнюю полосу (владелец 13.12 03:53, карточка «Своё, с четырьмя стрелками»):
    над свободной частью полосы — курсор перемещения Windows (четыре стрелки). */
-body.lgs-drag-hot,
-body.lgs-drag-hot * {
-	cursor: move !important;
+body.lgs-drag-hot:not(#lgs-never),
+body.lgs-drag-hot:not(#lgs-never) * {
+	cursor: move;
 }
 
 /* Phone and tablet, main page of the plugin (Xiaomi 13.12): a long value capsule («Монолитная плашка») left the name ~90 px,

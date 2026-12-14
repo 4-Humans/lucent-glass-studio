@@ -117,7 +117,7 @@ export interface FloorInfo {
 
 interface DocFloor {
 	doc: Document;
-	win: Window & typeof globalThis;
+	win: typeof window;
 	probe: HTMLElement;
 	parts: Record<(typeof SAMPLE_KEYS)[number], HTMLElement>;
 	cx: CanvasRenderingContext2D | null;

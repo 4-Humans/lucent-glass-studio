@@ -17,7 +17,7 @@
  * the values.
  *
  * Differences from the insert: none in behaviour. The markup is built without innerHTML; inline values go through
- * setCssProps (scrolling inside by the class lgs-cp-scroll); the HEX/RGB mode is kept by app.saveLocalStorage (the insert's old key is read once).
+ * setCssProps (scrolling inside by the class lgs-cp-scroll); the HEX/RGB mode is kept by app.saveLocalStorage.
  */
 import { Scope } from "obsidian";
 import { Part, asElement, asHTMLElement, elIn, type Where } from "../core/part";
@@ -263,7 +263,8 @@ export class AccentPicker extends Part {
 			q = 0,
 			pend: string | null = null;
 		let mode = (() => {
-			const m = app.loadLocalStorage(MODE_KEY) ?? W.localStorage.getItem(MODE_KEY);
+			// Only Obsidian's own storage (the catalog recommends it over localStorage); the insert's old key is not read any more.
+			const m = app.loadLocalStorage(MODE_KEY);
 			return m === "rgb" ? "rgb" : "hex";
 		})();
 
@@ -415,7 +416,7 @@ export class AccentPicker extends Part {
 			let x = clamp(r.right - pw, G, WW - pw - G),
 				y = r.bottom + 8,
 				up = false;
-			P.setCssProps({ "max-height": "" });
+			P.setCssStyles({ maxHeight: "" });
 			P.classList.remove("lgs-cp-scroll");
 			const sv0 = asHTMLElement(P.querySelector(".lg-cp-sv"));
 			if (sv0 && sv0.style.height) {
@@ -440,11 +441,11 @@ export class AccentPicker extends Part {
 					if (WW > H && d.body.classList.contains("is-mobile")) {
 						P.classList.add("lg-cp-wide");
 						sv0?.setCssProps({ height: "" });
-						P.setCssProps({ "max-height": "", height: room + "px" });
+						P.setCssStyles({ maxHeight: "", height: room + "px" });
 						const pw2 = P.offsetWidth;
 						y = top;
 						x = r.left - 8 - pw2 >= G ? r.left - 8 - pw2 : clamp(r.right - pw2, G, WW - pw2 - G);
-						P.setCssProps({ left: x + "px", top: y + "px", "transform-origin": `${clamp(r.left + r.width / 2 - x, 0, pw2)}px 0` });
+						P.setCssStyles({ left: x + "px", top: y + "px", transformOrigin: `${clamp(r.left + r.width / 2 - x, 0, pw2)}px 0` });
 						return;
 					}
 					/* 09.12 04:20: first the field gets lower (150 → not under 90 px), only then it scrolls inside */
@@ -456,7 +457,7 @@ export class AccentPicker extends Part {
 						}
 					}
 					if (ph > room) {
-						P.setCssProps({ "max-height": room + "px" });
+						P.setCssStyles({ maxHeight: room + "px" });
 						P.classList.add("lgs-cp-scroll");
 					}
 					const h = Math.min(ph, room);
@@ -464,7 +465,7 @@ export class AccentPicker extends Part {
 					if (r.left - 8 - pw >= G) x = r.left - 8 - pw;
 				}
 			}
-			P.setCssProps({ left: x + "px", top: y + "px", "transform-origin": `${clamp(r.left + r.width / 2 - x, 0, pw)}px ${up ? "100%" : "0"}` });
+			P.setCssStyles({ left: x + "px", top: y + "px", transformOrigin: `${clamp(r.left + r.width / 2 - x, 0, pw)}px ${up ? "100%" : "0"}` });
 		};
 
 		const open = (inp: HTMLInputElement) => {

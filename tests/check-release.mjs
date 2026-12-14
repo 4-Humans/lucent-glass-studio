@@ -58,12 +58,16 @@ for (const file of walk("src").filter((f) => f.endsWith(".ts"))) {
 			if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
 			if (banned.test(line)) errors.push(`${file}:${i + 1}: use createEl, createDiv, createSpan or createSvg (no HTML strings, no fetch)`);
 			if (/console\.log\(/.test(line)) errors.push(`${file}:${i + 1}: no console.log in the plugin`);
+			// The directory's scan (0.4.0): globalThis, and a plain CSS property written in kebab case in setCssProps.
+			if (/\bglobalThis\b/.test(line)) errors.push(`${file}:${i + 1}: use window or activeWindow, not globalThis`);
+			if (/setCssProps\(\{[^}]*["'](?!--)[a-z-]*-[a-z-]*["']\s*:/.test(line)) errors.push(`${file}:${i + 1}: a plain CSS property goes in setCssStyles (camelCase) or a --custom property`);
 		});
 }
 read("styles.css")
 	.split("\n")
 	.forEach((line, i) => {
 		if (/:has\(/.test(line)) errors.push(`styles.css:${i + 1}: the directory warns about :has`);
+		if (/!important/.test(line)) errors.push(`styles.css:${i + 1}: the directory warns about !important`);
 	});
 
 // The plugin runs on phones too: nothing from Node may end up in it.

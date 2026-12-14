@@ -162,7 +162,7 @@ function asRange(n: unknown): HTMLInputElement | null {
 /** Per window: the field that has the keyboard, and what watches its panel. */
 interface DocState {
 	doc: Document;
-	win: Window & typeof globalThis;
+	win: typeof window;
 	focused: HTMLInputElement | null;
 	ro: ResizeObserver;
 }

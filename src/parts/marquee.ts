@@ -33,7 +33,7 @@ const EASE = "animation-timing-function:cubic-bezier(.45,0,.55,1)";
 const MASK = "linear-gradient(90deg,transparent,#000 10px,#000 calc(100% - 10px),transparent)";
 const BASE = [
 	"body.is-mobile.is-mobile input.lg-ph-on.lg-ph-on::placeholder,body:not(.is-mobile):not(.is-mobile) input.lg-ph-on.lg-ph-on::placeholder{opacity:0}",
-	`.lg-ph-box{position:absolute;box-sizing:border-box;overflow:hidden;white-space:nowrap;pointer-events:none;z-index:1;-webkit-mask-image:${MASK};mask-image:${MASK}}`,
+	`.lg-ph-box{position:absolute;box-sizing:border-box;overflow:hidden;white-space:nowrap;pointer-events:none;z-index:1;-webkit-mask-image:var(--lg-ph-mk,${MASK});mask-image:var(--lg-ph-mk,${MASK})}`,
 	".lg-ph-text{display:inline-block;padding-inline:10px;will-change:transform}",
 	"input:not(:placeholder-shown)~.lg-ph-box{visibility:hidden}",
 	"body.lg-less-motion .lg-ph-box.lg-ph-box{-webkit-mask-image:none!important;mask-image:none!important;text-overflow:ellipsis;padding:0 10px 0 var(--lg-ph-pl,10px)!important}",
@@ -196,9 +196,9 @@ export class Marquee extends Part {
 				font: cs.font,
 				lineHeight: `${ir.height}px`,
 				color: win.getComputedStyle(i, "::placeholder").color,
-				maskImage: mk,
 			});
-			box.setCssProps({ "-webkit-mask-image": mk, "--lg-ph-pl": `${padL}px` });
+			// The fade goes in by a custom property: the sheet gives it to the prefixed and the plain mask (older WebView).
+			box.setCssProps({ "--lg-ph-mk": mk, "--lg-ph-pl": `${padL}px` });
 			const [n, dur] = kf(tw - avail + 2);
 			t.setCssStyles({ paddingLeft: `${padL}px`, animation: `${n} ${dur}ms infinite` });
 			i.classList.add("lg-ph-on");
