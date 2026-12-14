@@ -19,8 +19,8 @@ import { PRESETS, hsl2rgb, rgb2hex } from "../parts/accent-picker";
 import { MARKS, PlaceMarks } from "./place-mark";
 import type LucentGlassStudio from "../main";
 
-/** The Lucent Glass theme is in Obsidian's theme catalog (then «Открыть тему в каталоге» is shown). Not yet at 0.4.0. */
-const THEME_IN_CATALOG = false;
+/** The Lucent Glass theme is in Obsidian's theme catalog (then «Открыть тему в каталоге» is shown). Since 0.4.2. */
+const THEME_IN_CATALOG = true;
 
 export class LgsSettingTab extends PluginSettingTab {
 	/** «Картинка места» (step 4): the sample marks the place of the row under the pointer; it goes after the flash time. */
@@ -569,7 +569,7 @@ export class LgsSettingTab extends PluginSettingTab {
 								desc: t("about.catalog.desc"),
 								render: (s: Setting) => {
 									this.hint(s, "about.catalog.hint");
-									s.addButton((b) => b.setButtonText(t("about.catalog.button")).onClick(() => this.plugin.openThemes()));
+									s.addButton((b) => b.setButtonText(t("about.catalog.button")).onClick(() => this.plugin.openThemePage()));
 									emptySlot(s);
 								},
 							},

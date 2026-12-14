@@ -322,7 +322,7 @@ test("motion parts: pure rules carried over from the inserts", () => {
 	assert.equal(L.paintWait(5000, 3), 90, "never more than 90 ms");
 	assert.equal(L.originAt(null, null, { left: 0, top: 0, width: 10, height: 10 }), "top left");
 	assert.equal(L.originAt(500, -5, { left: 100, top: 100, width: 200, height: 80 }), "200px 0px");
-	assert.equal(L.PARTS.length, 30);
+	assert.equal(L.PARTS.length, 32);
 });
 
 test("select sheet: options become menu rows, groups split by a line", () => {
@@ -1278,4 +1278,26 @@ test("readability (step 5, variant 3): a bright half of the picture under white 
 	const speck = [...Array(1000).fill("#1a1a20"), ...Array(24).fill("#ffffff")];
 	assert.ok(!L.isPoor(L.readability({ ...r, cells: speck, avg: "#1f1f25" })));
 	assert.equal(L.readability({ ...r, cells: [] }), null);
+});
+
+test("marks: list windows by placeholder, our classes told apart", () => {
+	assert.equal(L.promptKind("Select a command...", true), "cmd");
+	assert.equal(L.promptKind("Выберите команду...", true), "cmd");
+	assert.equal(L.promptKind("Find or create a note...", true), "file");
+	assert.equal(L.promptKind("Type a folder", false), "folder");
+	assert.equal(L.promptKind("Change vault...", false), "vault");
+	assert.equal(L.promptKind("Jump to group", false), "group");
+	assert.equal(L.promptKind("Type name of a template...", false), "tpl");
+	assert.equal(L.promptKind(null, false), "noph");
+	assert.equal(L.promptKind(null, true), "");
+	assert.equal(L.promptKind("Something else", false), "");
+	assert.equal(L.withoutMarks("modal lg-m-nav-modal mod-x"), "modal mod-x");
+	assert.equal(L.withoutMarks("lg-m-a lg-m-b"), "");
+	assert.equal(L.withoutMarks(null), "");
+});
+
+test("strong: the theme's last !important live in the plugin, eight of them", () => {
+	assert.equal((L.STRONG_CSS.match(/!important/g) || []).length, 8);
+	assert.ok(L.STRONG_CSS.includes("contain:none!important"));
+	assert.ok(L.STRONG_CSS.includes(".lg-less-motion *::after"));
 });

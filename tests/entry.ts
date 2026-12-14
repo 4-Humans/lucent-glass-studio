@@ -34,6 +34,8 @@ export { stepDecimals, formatNumber, parseTyped, outOfRange, cleanTyped, parseHe
 export { themeListState } from "../src/parts/theme-settings-button";
 export * from "../src/core/field";
 export { sectionName } from "../src/parts/settings-tab-title";
+export { promptKind, withoutMarks } from "../src/parts/marks";
+export { STRONG_CSS } from "../src/parts/strong";
 export { markedWindow } from "../src/parts/settings-window-clear";
 export { withFrameless, snapAt, snapBounds, fillsScreen, inStrip, dragTo, exactDip, corrected } from "../src/parts/settings-window-clear";
 export { PRESETS as SETS, PRESET_IDS, layoutOf, presetsOf, presetAdvice, presetById, matchPreset } from "../src/core/presets";

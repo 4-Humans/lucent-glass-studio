@@ -557,14 +557,9 @@ export default class LucentGlassStudio extends Plugin {
 
 	// ---- helpers ----
 
-	/** Settings → Appearance, where the theme list and «Manage» live. Internal call, checked, with a plain fallback. */
-	openThemes(): void {
-		const s = (this.app as unknown as { setting?: InternalSetting }).setting;
-		if (typeof s?.openTabById === "function") {
-			s.openTabById("appearance");
-			return;
-		}
-		new Notice(t("about.catalogManual"));
+	/** The theme's page in Obsidian's theme directory (there it can be added to Obsidian or updated). */
+	openThemePage(): void {
+		window.open("https://community.obsidian.md/themes/lucent-glass");
 	}
 
 	/** Always rebuild the definitions: Obsidian keeps the last ones and shows them when the settings open next time. */

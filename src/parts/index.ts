@@ -33,5 +33,7 @@ import { DrawerTiming } from "./drawer-timing";
 import { ThemeSettingsButton } from "./theme-settings-button";
 import { SettingsTabTitle } from "./settings-tab-title";
 import { SettingsWindowClear } from "./settings-window-clear";
+import { Marks } from "./marks";
+import { Strong } from "./strong";
 
-export const PARTS: ReadonlyArray<new (ctx: PartContext) => Part> = [FoldMotion, SheetMotion, PopMotion, SelectSheet, Sliders, HitArea, OutsideClose, GlassFloor, Marquee, FieldAboveKeyboard, NoticePlace, CanvasMenu, TableSlider, ViewDrill, BasesTips, GraphRoom, GraphLabels, StatusRoom, StatusbarSync, TabSwitch, AccentNoReset, AccentPicker, DangerAction, ThemeSwitchHint, Haptics, PanelButtons, DrawerTiming, ThemeSettingsButton, SettingsTabTitle, SettingsWindowClear];
+export const PARTS: ReadonlyArray<new (ctx: PartContext) => Part> = [FoldMotion, SheetMotion, PopMotion, SelectSheet, Sliders, HitArea, OutsideClose, GlassFloor, Marquee, FieldAboveKeyboard, NoticePlace, CanvasMenu, TableSlider, ViewDrill, BasesTips, GraphRoom, GraphLabels, StatusRoom, StatusbarSync, TabSwitch, AccentNoReset, AccentPicker, DangerAction, ThemeSwitchHint, Haptics, PanelButtons, DrawerTiming, ThemeSettingsButton, SettingsTabTitle, SettingsWindowClear, Marks, Strong];

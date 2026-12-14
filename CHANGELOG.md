@@ -2,6 +2,14 @@
 
 What changed in each version of Lucent Glass Studio, newest first. The same notes are on the [Releases](https://github.com/4-Humans/lucent-glass-studio/releases) page.
 
+## 0.4.2 (2026-12-14)
+
+Goes with Lucent Glass 0.4.3, whose stylesheet now passes the directory's CSS checks.
+
+- **Marks instead of `:has`.** The theme no longer asks the browser to look up a parent (`:has`) in its 95 places. The plugin now marks those places itself, once per change of the page: the active first tab, the open graph, the kind of a list window and so on. It looks the same as before, and the theme does less work while you type and click.
+- **The theme's last forced rules.** Eight rules that must win over Obsidian's own forced values (less motion, the left drawer on phones, GistWise's find colour) moved from the theme into the plugin. They work only while Lucent Glass is on.
+- **The theme in the directory.** About → «Open the theme in the directory» opens Lucent Glass in Obsidian's theme directory, where you can update it and read about it.
+
 ## 0.4.1 (2026-12-14)
 
 Smaller fixes after the first review of Obsidian's community directory.
