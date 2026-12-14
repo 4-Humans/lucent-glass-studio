@@ -1,0 +1,1029 @@
+/* Lucent Glass Studio: only the settings screen. The theme itself lives in the theme's CSS. */
+
+.lgs-side {
+	margin: 0 0 var(--size-4-3);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+
+.lgs-warn {
+	margin: 0 0 var(--size-4-3);
+	padding: var(--size-4-2) var(--size-4-3);
+	border-radius: var(--radius-m);
+	background: rgba(var(--color-orange-rgb), 0.12);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+}
+
+/* «Наш совет: …»: seen only while the value is not our advice (step 3). */
+.lgs-advice {
+	margin-top: var(--size-2-1);
+	color: var(--color-yellow);
+	font-size: var(--font-ui-smaller);
+}
+.lgs-warnline {
+	margin-top: var(--size-2-1);
+	color: var(--color-orange);
+	font-size: var(--font-ui-smaller);
+}
+/* On the light side Obsidian's yellow and orange read at 1.6:1 and 2.2:1 (step 6 autotest). The same hue, darkened with
+   black: dark amber ~6:1 and dark orange ~5.9:1 on the light settings (#e0dee3), at least 4.7:1 on a darker glass. The
+   dark side keeps the bright ones (8:1 and 5.7:1). */
+.theme-light .lgs-advice {
+	color: color-mix(in srgb, var(--color-yellow) 45%, black);
+}
+.theme-light .lgs-warnline,
+.theme-light .lgs-tab .setting-item.lgs-row-read .setting-item-description {
+	color: color-mix(in srgb, var(--color-orange) 55%, black);
+}
+
+/* The number beside a slider: plain text at rest, a frame under the pointer and while typing (Настройки.md, раздел 7). */
+.lgs-num-box {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--size-2-1);
+}
+.setting-item.lgs-row input.lgs-num[type="text"] {
+	box-sizing: content-box;
+	flex: 0 0 auto;
+	width: var(--lgs-num-ch, 4ch);
+	height: auto;
+	min-height: 0;
+	padding: var(--size-2-1) var(--size-4-1);
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: var(--radius-s);
+	box-shadow: none;
+}
+.setting-item.lgs-row input.lgs-num[type="text"]:hover,
+.setting-item.lgs-row input.lgs-num[type="text"]:focus {
+	border-color: var(--background-modifier-border-hover);
+	background: var(--background-modifier-form-field);
+}
+.setting-item.lgs-row input.lgs-num.lgs-num-bad[type="text"] {
+	border-color: var(--color-red);
+}
+.setting-item.lgs-row input.lgs-hex[type="text"] {
+	width: 8ch;
+	text-align: start;
+	text-transform: uppercase;
+}
+.lgs-unit {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+.lgs-swatch {
+	width: 24px;
+	height: 24px;
+	flex: 0 0 auto;
+	border-radius: var(--radius-s);
+	background: var(--lgs-swatch);
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border-hover);
+	cursor: pointer;
+}
+
+/* «Вернуть совет» keeps its place while hidden, so the row does not jump. */
+.lgs-advice-back.lgs-hidden {
+	visibility: hidden;
+	pointer-events: none;
+}
+
+.tooltip.lgs-hint {
+	max-width: 320px;
+	text-align: start;
+	white-space: normal;
+	line-height: 1.4;
+}
+
+.lgs-first-run p {
+	margin-top: 0;
+}
+
+/* The hidden file field behind «Загрузить из файла». */
+.lgs-file-input {
+	display: none;
+}
+
+/* Parts of step 2 (motion). Restart a flash: the animation is off for one style read. */
+.lgs-anim-off {
+	animation: none !important;
+}
+/* A leaving copy of a window or menu (computer) and the list copy of a leaving sheet (phone) take no touches. */
+.lg-pop-leaving,
+.lgs-no-touch {
+	pointer-events: none !important;
+}
+/* Layers of a page move inside an open window keep their own layer while the page is drawn (phone). */
+.lgs-keep-layer {
+	will-change: transform, opacity;
+}
+
+/* Part «Ползунки» (step 2, chunk 3): the number field, the reset button, the grip. Selectors as in the inserts. */
+.lg-sn-hidden,
+.lgs-gone {
+	display: none !important;
+}
+input.lg-slider-num {
+	box-sizing: content-box;
+	flex: 0 0 auto;
+	height: auto;
+	min-height: 0;
+	margin: 0 var(--size-4-2) 0 0;
+	padding: var(--size-2-1) var(--size-4-2);
+	font: inherit;
+	font-size: var(--font-ui-small);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+	color: var(--text-normal);
+	border-radius: 999px;
+}
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn {
+	flex: 0 0 auto;
+	order: 1;
+	position: relative;
+	z-index: 2;
+	box-sizing: border-box;
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	margin: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	--icon-size: 20px;
+	transition: opacity var(--lg-fold-in, 350ms) cubic-bezier(0.33, 1, 0.68, 1);
+}
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn svg {
+	width: 20px;
+	height: 20px;
+}
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn::before {
+	content: "";
+	position: absolute;
+	inset: -8px;
+}
+/* A press: 90 ms ease-out, as everywhere. */
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn:active {
+	scale: 0.92;
+	transition:
+		opacity var(--lg-fold-in, 350ms) cubic-bezier(0.33, 1, 0.68, 1),
+		scale 90ms ease-out;
+}
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn.lg-sr-off {
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--lg-fold-out, 250ms) ease-in;
+}
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn.lg-sr-now,
+body.lg-less-motion:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn {
+	transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+	body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn {
+		transition: none;
+	}
+}
+/* Phone and tablet: the slider takes no touches, the handle over the thumb does. */
+body:is(.is-phone, .is-tablet) input[type="range"].lg-sg-on {
+	pointer-events: none;
+}
+.lg-sg-grip {
+	position: absolute;
+	z-index: 1;
+	width: 44px;
+	height: 44px;
+	touch-action: pan-y;
+	background: transparent;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-user-select: none;
+	user-select: none;
+}
+body:is(.is-phone, .is-tablet) input[type="range"].lg-sg-held::-webkit-slider-thumb {
+	transform: scale(1.2);
+	background-color: var(--interactive-accent);
+	border-color: var(--interactive-accent);
+}
+.lgs-pos-rel {
+	position: relative;
+}
+
+/* Part «Зоны касания 44 px» (phone and tablet): a transparent zone over small buttons; sizes come per button. */
+body:is(.is-phone, .is-tablet) .lg-hit:not(.lg-hit-pos) {
+	position: relative;
+}
+body:is(.is-phone, .is-tablet) .lg-hit::after {
+	content: "";
+	position: absolute;
+	top: var(--lg-hit-t);
+	right: var(--lg-hit-r);
+	bottom: var(--lg-hit-b);
+	left: var(--lg-hit-l);
+	background: transparent;
+	pointer-events: auto;
+}
+body:is(.is-phone, .is-tablet) .lg-hit-bf:not(.lg-hit-pos) {
+	position: relative;
+	inset: auto;
+}
+body:is(.is-phone, .is-tablet) .lg-hit-bf::before {
+	content: "";
+	position: absolute;
+	top: var(--lg-hit-t);
+	right: var(--lg-hit-r);
+	bottom: var(--lg-hit-b);
+	left: var(--lg-hit-l);
+	background: transparent;
+	pointer-events: auto;
+}
+
+/* Part «Предел стекла под текстом»: the hidden sample's rules are in the part's own sheet (src/parts/glass-floor.ts). */
+/* Part «Бегущая подсказка в поле»: its styles are in the part's own sheet, after the theme (src/parts/marquee.ts). */
+
+/* Part «Ползунок таблицы базы» (was phone/pc-table-slider.js, 07.12 п. 75): a sideways scroll bar above a base table,
+   between the toolbar and the column names. Well 6 px (the pressed-in recipe), thumb in the accent; 28 px to touch. */
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-tscroll {
+	position: relative;
+	flex: 0 0 28px;
+	height: 28px;
+	margin: 0 var(--size-4-3, 12px);
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-tscroll[hidden] {
+	display: none;
+}
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-tscroll-track {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 8px;
+	height: 6px;
+	border-radius: 999px;
+	background-color: var(--lg-ph-well-bg, var(--code-background));
+	box-shadow: var(--lg-ph-well-sh);
+}
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-tscroll-thumb {
+	position: absolute;
+	bottom: 8px;
+	left: 0;
+	height: 6px;
+	border-radius: 999px;
+	background-color: var(--interactive-accent);
+	will-change: transform;
+	transition: height var(--lg-fold-out, 250ms) ease-in, bottom var(--lg-fold-out, 250ms) ease-in;
+}
+body.lg-less-motion:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-tscroll-thumb {
+	transition: none;
+}
+body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-tscroll.is-drag .lg-tscroll-thumb {
+	bottom: 7px;
+	height: 8px;
+	transition-duration: var(--lg-fold-in, 350ms);
+	transition-timing-function: cubic-bezier(.33, 1, .68, 1);
+}
+
+/* Окно акцентного цвета (часть accent-picker): не помещается и после сжатия поля — прокрутка внутри. Тема у .lg-cp прокрутку не задаёт. */
+.lg-cp.lgs-cp-scroll {
+	overflow-y: auto;
+}
+
+/* Every number starts in the same column, with or without a unit after it. */
+.lgs-row .lgs-num-box {
+	min-width: calc(var(--lgs-num-ch, 4ch) + 3.5em);
+	justify-content: flex-start;
+}
+/* Obsidian's own number beside the slider: our field shows the number instead. */
+.lgs-row .slider-value {
+	display: none;
+}
+
+/* «Настроить» in the row «Темы» of «Оформление»: on its own line under the list and «Обзор», on the right. The box
+   counts as no width when the row is measured, so the description beside keeps its own lines. */
+.setting-item-control.lgs-theme-open {
+	flex: 0 0 100%;
+	contain: inline-size;
+	justify-content: flex-end;
+}
+/* Its row may wrap, so our button goes under the list and «Обзор». On the computer Obsidian's row wraps already; on the
+   phone it did not (Xiaomi 13.12): the list shrank to its arrow and our button ran off the screen. */
+body .setting-item > .setting-item-control.lgs-theme-open-host {
+	flex-wrap: wrap !important;
+	row-gap: var(--size-4-2);
+}
+
+/* «Фон»: the sample is the background as it is now, small, with two cards of glass on it (same variables as the
+   theme; dimming and blur as in lg-325). */
+.lgs-sample {
+	position: relative;
+	flex: 1 1 100%;
+	width: 100%;
+	text-align: start;
+	height: 132px;
+	overflow: hidden;
+	border-radius: var(--lg-radius, 12px);
+	isolation: isolate;
+}
+.lgs-sample-bg {
+	position: absolute;
+	inset: calc(-2 * var(--lg-field-blur, 0px));
+	/* The colour of «Затемнение» (theme lg-339): black, or white while body has lg-veil-white. */
+	background: linear-gradient(color-mix(in srgb, var(--lg-field-veil, #000) var(--lg-field-dim, 0%), transparent), color-mix(in srgb, var(--lg-field-veil, #000) var(--lg-field-dim, 0%), transparent)), var(--lg-field, var(--background-primary));
+	filter: blur(var(--lg-field-blur, 0px));
+}
+.lgs-sample-card {
+	position: absolute;
+	top: 18px;
+	bottom: 18px;
+	left: 18px;
+	width: 30%;
+	padding: 10px 12px;
+	border-radius: var(--lg-radius, 12px);
+	background: color-mix(in oklab, var(--lg-tint, #26272b) var(--lg-glass, 58%), transparent);
+	-webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	box-shadow: var(--lg-sheet-rim, 0 0 0 1px rgb(255 255 255 / 0.12));
+	color: var(--text-normal);
+}
+.lgs-sample-card.lgs-note {
+	left: auto;
+	right: 18px;
+	width: calc(70% - 54px);
+	background: color-mix(in oklab, var(--lg-tint, #26272b) var(--lg-glass-note, 72%), transparent);
+}
+.lgs-sample-title {
+	font-size: var(--font-ui-small);
+	font-weight: var(--font-semibold);
+	margin-bottom: 10px;
+}
+.lgs-sample-line {
+	height: 6px;
+	margin-bottom: 8px;
+	border-radius: 3px;
+	background: currentColor;
+	opacity: 0.28;
+}
+.lgs-sample-line.lgs-short {
+	width: 60%;
+}
+
+/* «Стекло» (owner 13.12 17:59): the theme's own sheets (class lg-sheet) on the background, a menu and a window over the
+   note. The fill of each sheet is set here: the settings window gives its content a fill of its own (--lg-fill). */
+.lgs-sample.lgs-glass-sample {
+	height: 176px;
+}
+.lgs-gs-work {
+	position: absolute;
+	inset: 14px;
+	display: flex;
+	gap: var(--lg-gap, 8px);
+}
+.lgs-glass-sample .lg-sheet {
+	position: relative;
+	box-sizing: border-box;
+	padding: 10px 12px;
+	min-width: 0;
+}
+.lgs-gs-side {
+	flex: 0 0 28%;
+	--lg-fill: var(--lg-glass);
+	color: var(--lg-ink, var(--text-normal));
+}
+.lgs-gs-note {
+	flex: 1 1 auto;
+	--lg-fill: var(--lg-glass-note);
+	color: var(--lg-ink-note, var(--text-normal));
+}
+.lgs-gs-menu {
+	position: absolute;
+	right: 32%;
+	bottom: 10px;
+	width: 116px;
+	padding: var(--menu-padding, 5px);
+	border-radius: var(--menu-radius, 10px);
+	background: var(--lg-pop-fill, var(--background-secondary));
+	-webkit-backdrop-filter: var(--lg-pop-filter, none);
+	backdrop-filter: var(--lg-pop-filter, none);
+	box-shadow: var(--lg-pop-drop, 0 6px 16px rgb(0 0 0 / 0.3));
+	color: var(--lg-ink-pop, var(--text-normal));
+	font-size: var(--font-ui-smaller);
+	text-align: start;
+}
+.lgs-gs-item {
+	padding: 2px 8px;
+	border-radius: 6px;
+}
+.lgs-gs-item:first-child {
+	background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.lgs-gs-win {
+	position: absolute;
+	top: 30px;
+	right: 16px;
+	bottom: 40px;
+	width: 24%;
+	box-sizing: border-box;
+	padding: 10px 12px;
+	border-radius: var(--lg-radius-pop, 12px);
+	background: var(--lg-sheet-bg, none), color-mix(in srgb, var(--lg-pop-c, var(--lg-tint, #26272b)) var(--lg-glass-win, 74%), transparent);
+	-webkit-backdrop-filter: blur(var(--lg-blur-win, 6px)) saturate(var(--lg-saturate, 1));
+	backdrop-filter: blur(var(--lg-blur-win, 6px)) saturate(var(--lg-saturate, 1));
+	box-shadow: var(--lg-sheet-rim, none), var(--lg-pop-drop, 0 6px 16px rgb(0 0 0 / 0.3));
+	color: var(--lg-ink-pop, var(--text-normal));
+	text-align: start;
+}
+/* «Монолит»: one glass for the whole window, the note a sheet of paper on it (the theme's lg-v2). */
+body.lg-v2 .lgs-gs-work {
+	gap: 0;
+	overflow: hidden;
+	border-radius: var(--lg-radius, 0px);
+	background: var(--lg-sheet-bg), color-mix(in srgb, var(--lg-tint) var(--lg-glass), transparent);
+	-webkit-backdrop-filter: var(--lg-filter);
+	backdrop-filter: var(--lg-filter);
+	box-shadow: var(--lg-sheet-rim);
+}
+body.lg-v2 .lgs-glass-sample .lg-sheet {
+	background: none;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	box-shadow: none;
+}
+body.lg-v2 .lgs-glass-sample .lg-sheet.lgs-gs-note {
+	margin: 8px 8px 8px 0;
+	border-radius: 14px;
+	background: color-mix(in srgb, var(--lg-paper, var(--lg-tint)) var(--lg-glass-note), transparent);
+	color: var(--lg-ink-paper, var(--lg-ink-note));
+}
+
+/* «Цвета фона», «Цвета подсветки»: one round raised swatch per colour, the same as the theme's «Акцентный цвет» circle
+   (gloss on top, dark rim below, shadow under it); the system palette (with HEX) opens on a click. The size is one number for
+   width and height, so the circle cannot be squeezed into an oval. */
+.lgs-swatches {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+}
+.lgs-row .lgs-swatches > input[type="color"].lgs-dot {
+	flex: none;
+	box-sizing: border-box;
+	width: var(--swatch-width, 24px);
+	min-width: 0;
+	height: var(--swatch-width, 24px);
+	aspect-ratio: 1;
+	padding: 0;
+	margin: 0;
+	border: none;
+	border-radius: 50%;
+	overflow: hidden;
+	cursor: pointer;
+	background: transparent;
+	box-shadow: 0 1px 1px rgb(0 0 0 / 0.18), 0 4px 8px -2px rgb(0 0 0 / 0.28), 0 10px 18px -8px rgb(0 0 0 / 0.32);
+	transition: box-shadow 90ms ease-out;
+}
+.lgs-row .lgs-swatches > input[type="color"].lgs-dot:is(:hover, :focus-visible) {
+	box-shadow: 0 0 0 2px var(--background-modifier-border-hover), 0 4px 8px -2px rgb(0 0 0 / 0.28), 0 10px 18px -8px rgb(0 0 0 / 0.32);
+}
+.lgs-row .lgs-swatches > input[type="color"].lgs-dot::-webkit-color-swatch-wrapper {
+	padding: 0;
+	border-radius: 50%;
+}
+.lgs-row .lgs-swatches > input[type="color"].lgs-dot::-webkit-color-swatch {
+	width: 100%;
+	height: 100%;
+	border: none;
+	border-radius: 50%;
+	background-image: linear-gradient(to bottom, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0) 55%, rgb(0 0 0 / 0.08));
+	box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 -2px 0 rgb(0 0 0 / 0.16);
+}
+body.is-phone .lgs-row .lgs-swatches > input[type="color"].lgs-dot,
+body.is-tablet .lgs-row .lgs-swatches > input[type="color"].lgs-dot {
+	width: 40px;
+	height: 40px;
+}
+
+/* «Картинка»: a small copy of the picture beside the button. */
+.lgs-thumb {
+	width: 48px;
+	height: 32px;
+	border-radius: 6px;
+	overflow: hidden;
+	box-shadow: 0 0 0 1px var(--background-modifier-border);
+}
+.lgs-thumb img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+.lgs-file {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	word-break: break-all;
+}
+
+/* «Выделенный пункт»: the sample is a bit of the file tree on a panel's glass. The tile is the theme's own (class lg-tile);
+   the row under the pointer is the same tile, weaker (--lg-hover-k), as in the tree. */
+.lgs-pick-panel {
+	position: absolute;
+	inset: 12px auto 12px 18px;
+	width: min(320px, 70%);
+	padding: 8px;
+	border-radius: var(--lg-radius, 12px);
+	background: color-mix(in oklab, var(--lg-tint, #26272b) var(--lg-glass, 58%), transparent);
+	-webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	box-shadow: var(--lg-sheet-rim, 0 0 0 1px rgb(255 255 255 / 0.12));
+	color: var(--lg-ink, var(--text-normal));
+	text-align: start;
+}
+.lgs-pick-sample .lgs-it {
+	position: relative;
+	padding: 3px 10px;
+	margin: 1px 0;
+	font-size: var(--font-ui-small);
+	border-radius: var(--lg-tile-radius, 8px);
+}
+.lgs-pick-sample .lgs-it.lgs-hov.lg-tile {
+	--_k: var(--lg-hover-k, 0.42);
+	--lg-tile-glow: 0%;
+}
+.lgs-pick-sample.lgs-bar .lgs-pick-panel {
+	padding-inline: 0;
+	overflow: hidden;
+}
+.lgs-pick-sample.lgs-bar .lgs-it {
+	border-radius: 0;
+	padding-inline: 18px;
+}
+.lgs-pick-sample.lgs-bar .lgs-it.lgs-hov {
+	background: color-mix(in srgb, var(--interactive-accent) calc(var(--lg-hover-k, 0.42) * 100%), transparent);
+}
+.lgs-pick-sample.lgs-bar .lgs-it.lgs-sel {
+	color: var(--lg-on-accent, #fff);
+	text-shadow: 0 1px 1.5px rgb(0 0 0 / 0.3);
+	background: linear-gradient(180deg, color-mix(in srgb, #fff var(--lg-row-top, 0%), var(--interactive-accent)), var(--interactive-accent) 46%, color-mix(in srgb, #000 var(--lg-row-bottom, 0%), var(--interactive-accent)));
+	box-shadow: 0 7px 12px -5px color-mix(in srgb, #000 calc(48% * var(--lg-row-drop, 0)), transparent);
+}
+
+/* «Разделители»: the sample's lines are the theme's own recipe (lg-step6, «разделители»), drawn from --lg-sep-*. */
+.lgs-sep-sample .lgs-it {
+	position: relative;
+	padding: 3px 10px;
+	margin: 1px 0;
+	font-size: var(--font-ui-small);
+}
+.lgs-sep-sample .lgs-sep-line {
+	--_x: var(--lg-sep-x, 50%);
+	--_p: var(--lg-sep-line, 74%);
+	--_i: var(--lg-sep-ink, var(--text-normal));
+	height: 22px;
+	margin: -1px -6px;
+	background:
+		linear-gradient(90deg, transparent 6%, color-mix(in srgb, var(--lg-sep-c1, var(--_i)) calc(var(--_p) * 0.12), transparent) calc(var(--_x) - 33%), color-mix(in srgb, var(--lg-sep-c1, var(--_i)) calc(var(--_p) * 0.24), transparent) calc(var(--_x) - 22%), color-mix(in srgb, var(--lg-sep-c2, var(--_i)) calc(var(--_p) * 0.5), transparent) calc(var(--_x) - 12%), color-mix(in srgb, var(--lg-sep-c3, var(--_i)) var(--_p), transparent) var(--_x), color-mix(in srgb, var(--lg-sep-c4, var(--_i)) calc(var(--_p) * 0.5), transparent) calc(var(--_x) + 12%), color-mix(in srgb, var(--lg-sep-c5, var(--_i)) calc(var(--_p) * 0.24), transparent) calc(var(--_x) + 22%), color-mix(in srgb, var(--lg-sep-c5, var(--_i)) calc(var(--_p) * 0.12), transparent) calc(var(--_x) + 33%), transparent 94%) 0 10px / 100% 1px no-repeat,
+		linear-gradient(90deg, transparent 6%, color-mix(in srgb, var(--lg-sep-under, #000) var(--lg-sep-under-a, 14%), transparent) var(--_x), transparent 94%) 0 11px / 100% 1px no-repeat,
+		radial-gradient(50% 50% at var(--_x) 50%, color-mix(in srgb, #fff calc(var(--lg-sep-glow, 8%) * var(--lg-depth, 1)), transparent), color-mix(in srgb, #fff calc(var(--lg-sep-glow, 8%) * 0.32 * var(--lg-depth, 1)), transparent) 45%, transparent) 50% 0 / 92% 21px no-repeat;
+}
+
+/* «Текст и цвет»: the sample is a card of the panel's glass with the theme's own text colours, accent and fonts. */
+.lgs-text-card {
+	position: absolute;
+	inset: 14px 18px;
+	padding: 10px 14px;
+	border-radius: var(--lg-radius, 12px);
+	background: color-mix(in oklab, var(--lg-tint, #26272b) var(--lg-glass-note, 72%), transparent);
+	-webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	box-shadow: var(--lg-sheet-rim, 0 0 0 1px rgb(255 255 255 / 0.12));
+	color: var(--lg-ink-note, var(--text-normal));
+	font-family: var(--font-text);
+	text-align: start;
+}
+.lgs-text-title {
+	font-size: var(--font-ui-medium);
+	font-weight: var(--font-semibold);
+}
+.lgs-text-muted {
+	margin-top: 2px;
+	font-size: var(--font-ui-small);
+	color: var(--text-muted);
+}
+.lgs-text-body {
+	margin-top: 2px;
+	font-size: var(--font-ui-small);
+}
+.lgs-text-link {
+	color: var(--text-accent);
+	text-decoration: underline;
+}
+.lgs-text-body code {
+	font-family: var(--font-monospace);
+	font-size: 0.92em;
+	padding: 0 5px;
+	border-radius: 5px;
+	background: var(--code-background, rgb(0 0 0 / 0.2));
+}
+.lgs-text-button {
+	display: inline-block;
+	margin-top: 8px;
+	padding: 2px 12px;
+	border-radius: 999px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+}
+.lgs-accent-name {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	white-space: nowrap;
+}
+
+/* «Внутри заметки»: the sample is a page of the note's glass with Obsidian's own callout, code and table on it;
+   the theme draws them (its rules for .markdown-rendered and .callout), so the plugin only lays them out. */
+.lgs-note-sample {
+	height: 196px;
+}
+.lgs-note-sheet {
+	position: absolute;
+	inset: 12px 16px;
+	padding: 10px 14px;
+	border-radius: var(--lg-radius, 12px);
+	background: color-mix(in oklab, var(--lg-tint, #26272b) var(--lg-glass-note, 72%), transparent);
+	-webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	box-shadow: var(--lg-sheet-rim, 0 0 0 1px rgb(255 255 255 / 0.12));
+	color: var(--lg-ink-note, var(--text-normal));
+	font-size: var(--font-ui-small);
+	text-align: start;
+	overflow: hidden;
+}
+.lgs-note-sheet .callout {
+	margin: 0 0 8px;
+	padding: 6px 12px;
+}
+.lgs-note-sheet .callout-content p,
+.lgs-note-sheet .lgs-note-line {
+	margin: 0;
+}
+.lgs-note-pair {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px;
+	align-items: start;
+	margin-bottom: 6px;
+}
+.lgs-note-pair pre {
+	margin: 0;
+	padding: 6px 10px;
+}
+.lgs-note-pair table {
+	width: 100%;
+	margin: 0;
+	font-size: var(--font-ui-smaller);
+}
+.lgs-note-pair :is(th, td) {
+	padding: 2px 8px;
+}
+
+/* «Кнопки окна и крестики»: a bit of the top line and two tags. They answer to the pointer by the theme's own colours
+   (--lg-win-*, --lg-pill-x) and body classes (lg-win-plain, lg-win-still, lg-pill-color, lg-less-motion), as the real ones. */
+.lgs-win-sample {
+	height: 128px;
+}
+.lgs-win-bar {
+	position: absolute;
+	inset: 14px 18px auto;
+	height: 42px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 8px 0 10px;
+	border-radius: var(--lg-radius, 12px);
+	background: color-mix(in oklab, var(--lg-tint, #26272b) var(--lg-glass, 58%), transparent);
+	-webkit-backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	backdrop-filter: blur(var(--lg-blur, 20px)) saturate(var(--lg-saturate, 1));
+	box-shadow: var(--lg-sheet-rim, 0 0 0 1px rgb(255 255 255 / 0.12));
+}
+.lgs-win-tab {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 6px 3px 10px;
+	border-radius: 8px;
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+}
+.lgs-win-tab.is-active {
+	background: color-mix(in srgb, var(--text-normal) 9%, transparent);
+}
+.lgs-win-tab.is-idle {
+	color: var(--text-muted);
+}
+.lgs-win-btns {
+	margin-inline-start: auto;
+	display: flex;
+	gap: 2px;
+}
+.lgs-win-btn,
+.lgs-win-x {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-muted);
+	cursor: default;
+	transition: color 0.16s ease;
+}
+.lgs-win-btn {
+	width: 38px;
+	height: 30px;
+}
+.lgs-win-btn svg,
+.lgs-win-x svg {
+	overflow: visible;
+	opacity: var(--icon-opacity, 0.85);
+	transition: transform 0.55s var(--lg-spring, ease), filter 0.16s ease, stroke-width 0.16s ease, opacity 0.16s ease;
+}
+.lgs-win-btn svg {
+	width: 16px;
+	height: 16px;
+	stroke-width: 1.35px;
+}
+.lgs-win-x svg {
+	width: 13px;
+	height: 13px;
+}
+.lgs-win-btn:hover svg,
+.lgs-win-x:hover svg {
+	opacity: 1;
+	filter: var(--lg-win-edge, none);
+	stroke-width: 2.4px;
+}
+.lgs-win-btn.mod-close:hover,
+.lgs-win-tab .lgs-win-x:hover {
+	color: var(--lg-win-close);
+}
+.lgs-win-btn.mod-minimize:hover {
+	color: var(--lg-win-min);
+}
+.lgs-win-btn.mod-maximize:hover {
+	color: var(--lg-win-max);
+}
+.lgs-win-btn.mod-close:hover svg,
+.lgs-win-tab .lgs-win-x:hover svg {
+	transform: rotate(90deg) scale(1.3);
+}
+.lgs-win-btn.mod-maximize:hover svg {
+	transform: rotate(90deg) scale(1.38);
+}
+.lgs-win-btn.mod-minimize:hover svg {
+	transform: rotate(180deg) scale(1.38);
+}
+body.lg-win-plain .lgs-win-btn:hover,
+body.lg-win-plain .lgs-win-tab .lgs-win-x:hover {
+	color: var(--text-normal);
+}
+body.lg-win-plain .lgs-win-btn:hover svg,
+body.lg-win-plain .lgs-win-tab .lgs-win-x:hover svg {
+	filter: none;
+}
+.lgs-win-pills {
+	position: absolute;
+	inset-inline-start: 24px;
+	top: 72px;
+	display: flex;
+	gap: 8px;
+}
+.lgs-win-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 6px 2px 10px;
+	border-radius: 999px;
+	background: var(--interactive-accent);
+	color: var(--lg-on-accent, var(--text-on-accent));
+	font-size: var(--font-ui-smaller);
+}
+.lgs-win-pill .lgs-win-x {
+	color: inherit;
+}
+.lgs-win-pill .lgs-win-x:hover svg {
+	transform: scale(1.3);
+	filter: none;
+}
+body.lg-pill-color .lgs-win-pill .lgs-win-x:hover {
+	color: var(--lg-pill-x);
+}
+body.lg-pill-color .lgs-win-pill .lgs-win-x:hover svg {
+	filter: var(--lg-pill-edge, none);
+}
+body.lg-win-still .lgs-win-btn:hover svg,
+body.lg-win-still .lgs-win-x:hover svg,
+body.lg-win-still .lgs-win-pill .lgs-win-x:hover svg {
+	transform: scale(1.2);
+}
+body.lg-less-motion .lgs-win-btn svg,
+body.lg-less-motion .lgs-win-x svg {
+	transition: none;
+}
+body.lg-less-motion .lgs-win-btn:hover svg,
+body.lg-less-motion .lgs-win-tab .lgs-win-x:hover svg {
+	transform: scale(1.3);
+}
+.lgs-win-tip {
+	position: absolute;
+	inset-inline-end: 22px;
+	bottom: 12px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+.lgs-dot-cap {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+/* Окно настроек без рамки: своё перетаскивание за верхнюю полосу (владелец 13.12 03:53, карточка «Своё, с четырьмя стрелками»):
+   над свободной частью полосы — курсор перемещения Windows (четыре стрелки). */
+body.lgs-drag-hot,
+body.lgs-drag-hot * {
+	cursor: move !important;
+}
+
+/* Phone and tablet, main page of the plugin (Xiaomi 13.12): a long value capsule («Монолитная плашка») left the name ~90 px,
+   «Выделенный пункт» came out «Выделен…». The capsule stays whole (theme lg-196); when the name's longest word no longer fits
+   beside it, the capsule moves to its own line under the name, on the right. Rows that fit stay as they were. */
+body:is(.is-phone, .is-tablet) .lgs-tab .setting-item.mod-navigable {
+	flex-wrap: wrap;
+	row-gap: var(--size-4-2);
+}
+body:is(.is-phone, .is-tablet) .lgs-tab .setting-item.mod-navigable > .setting-item-info {
+	flex: 1 1 0;
+	min-width: min-content;
+}
+body:is(.is-phone, .is-tablet) .lgs-tab .setting-item.mod-navigable > .setting-item-control {
+	flex-grow: 0;
+	margin-inline-start: auto;
+}
+
+/* «Где показывать» (step 4, owner 14.12 01:21): five small places, each with its selected item as in «Образец» of the group.
+   The tree and the tabs are the panel's glass, the settings, the menu and the palette float (the theme's menu glass). */
+.lgs-sample.lgs-places-sample {
+	height: auto;
+	padding: 12px 14px;
+}
+.lgs-pl-grid {
+	position: relative;
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 10px;
+}
+.lgs-pl-grid.lgs-pl-mono {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.lgs-places-sample .lgs-pick-panel.lgs-pl-frag {
+	position: relative;
+	inset: auto;
+	width: auto;
+	min-width: 0;
+	padding: 6px;
+}
+.lgs-pl-glass .lgs-pl-tab {
+	grid-column: span 2;
+}
+.lgs-places-sample .lgs-pl-pop {
+	background: var(--lg-pop-fill, var(--background-secondary));
+	-webkit-backdrop-filter: var(--lg-pop-filter, none);
+	backdrop-filter: var(--lg-pop-filter, none);
+	box-shadow: var(--lg-sheet-rim, none), var(--lg-pop-drop, 0 6px 16px rgb(0 0 0 / 0.3));
+	color: var(--lg-ink-pop, var(--text-normal));
+}
+.lgs-pl-label,
+.lgs-pl-query {
+	padding: 0 8px 3px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.lgs-pl-query {
+	padding-bottom: 4px;
+	margin-bottom: 2px;
+	border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+}
+.lgs-places-sample .lgs-it {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.lgs-pl-tabs {
+	display: flex;
+	gap: 6px;
+}
+.lgs-pl-tabs > .lgs-it {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+/* A place that is off: the plain soft underlay the theme gives it then (lg-notile-*, lg-step6.css). */
+.lgs-places-sample .lgs-it.lgs-soft {
+	background: color-mix(in srgb, currentColor 10%, transparent);
+	border-radius: var(--radius-s, 4px);
+}
+body:is(.is-phone, .is-tablet) .lgs-pl-grid {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+body:is(.is-phone, .is-tablet) .lgs-pl-glass .lgs-pl-tab {
+	grid-column: span 2;
+	order: 2;
+}
+body:is(.is-phone, .is-tablet) .lgs-pl-glass :is(.lgs-pl-menu, .lgs-pl-prompt) {
+	order: 3;
+}
+
+/* «Картинка места» (step 4): the mark over a sample — a frame of the accent round a whole place, a detail by its own shape,
+   the rest under a light veil. A layer only: clicks go through, the sample is not touched. */
+.lgs-mark-layer {
+	position: absolute;
+	inset: 0;
+	z-index: 5;
+	pointer-events: none;
+	overflow: visible;
+	animation: lgs-mark-in 140ms ease-out;
+}
+.lgs-mark-layer.lgs-mark-out {
+	opacity: 0;
+	transition: opacity 150ms ease-in;
+}
+@keyframes lgs-mark-in {
+	from {
+		opacity: 0;
+	}
+}
+.lgs-mark-veil {
+	fill: rgb(0 0 0 / 0.42);
+}
+body.theme-light .lgs-mark-veil {
+	fill: rgb(255 255 255 / 0.5);
+}
+.lgs-mark-line,
+.lgs-mark-glow,
+.lgs-mark-dash {
+	fill: none;
+	stroke: var(--interactive-accent);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.lgs-mark-line {
+	stroke-width: 2;
+}
+.lgs-mark-glow {
+	stroke-width: 7;
+	opacity: 0.35;
+}
+.lgs-mark-open.lgs-mark-line {
+	stroke-width: 3;
+}
+.lgs-mark-dash {
+	stroke-width: 2;
+	stroke-dasharray: 6 4;
+}
+.lgs-mark-faint {
+	opacity: 0.55;
+}
+.lgs-mark-fill {
+	fill: var(--interactive-accent);
+	opacity: 0.85;
+}
+.lgs-mark-band {
+	opacity: 0.5;
+}
+body.lg-less-motion .lgs-mark-layer {
+	animation: none;
+	transition: none;
+}
+
+/* Step 5 «Своя картинка фона» (owner 14.12 03:15, variant 3): the line about readability under «Затемнение», only while
+   the letters or the links read poorly over the person's picture; its button puts as much dimming as it takes. */
+.lgs-tab .setting-item.lgs-row-read {
+	background: color-mix(in srgb, var(--color-orange) 12%, transparent);
+	border: 1px solid color-mix(in srgb, var(--color-orange) 55%, transparent);
+	border-radius: var(--radius-m);
+	padding-inline: var(--size-4-3);
+	margin-block: var(--size-4-1);
+}
+.lgs-tab .setting-item.lgs-row-read .setting-item-description {
+	color: var(--color-orange);
+}
+.lgs-tab .setting-item.lgs-row-read .setting-item-name:empty {
+	display: none;
+}
+.lgs-probe {
+	color: var(--link-color, var(--text-accent));
+	position: absolute;
+	visibility: hidden;
+	pointer-events: none;
+}

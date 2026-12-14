@@ -1,0 +1,31 @@
+{
+	"name": "lucent-glass-studio",
+	"version": "0.4.0",
+	"description": "Obsidian plugin: settings studio for the Lucent Glass theme.",
+	"main": "main.js",
+	"scripts": {
+		"dev": "node esbuild.config.mjs",
+		"build": "tsc --noEmit && node esbuild.config.mjs production",
+		"test": "esbuild tests/entry.ts --bundle --format=esm --platform=node --outfile=tests/core.bundle.mjs --log-level=warning --alias:obsidian=./tests/obsidian-stub.ts && node --test tests/*.test.mjs",
+		"lint": "eslint ."
+	},
+	"author": "4 Humans <support@4humans.io>",
+	"license": "Apache-2.0",
+	"homepage": "https://github.com/4-Humans/lucent-glass-studio#readme",
+	"devDependencies": {
+		"@eslint/js": "^9.39.5",
+		"@types/node": "^20.19.43",
+		"esbuild": "^0.25.12",
+		"eslint": "^9.39.5",
+		"eslint-plugin-obsidianmd": "^0.6.0",
+		"obsidian": "^1.14.4",
+		"typescript": "^5.9.3",
+		"typescript-eslint": "^8.74.0"
+	},
+	"dependencies": {
+		"monkey-around": "3.0.0"
+	},
+	"overrides": {
+		"eslint-plugin-n": "^17.24.0"
+	}
+}

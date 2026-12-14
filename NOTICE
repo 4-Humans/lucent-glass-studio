@@ -1,0 +1,13 @@
+Lucent Glass Studio
+Copyright 2026 4 Humans (https://4humans.io)
+
+This product is made by 4 Humans and is licensed under the Apache License,
+Version 2.0 (see LICENSE).
+
+It includes software made by others, under its own license:
+
+- monkey-around, Copyright (c) PJ Eby, ISC License.
+  https://github.com/pjeby/monkey-around
+  Permission to use, copy, modify, and/or distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
