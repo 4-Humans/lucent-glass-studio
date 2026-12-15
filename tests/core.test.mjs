@@ -1,49 +1,106 @@
-import { test } from "node:test";
+import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 
 // The core uses window.setTimeout (Obsidian's rule for pop-outs); in Node the global object stands in.
 globalThis.window = globalThis;
 const L = await import("./core.bundle.mjs");
 
+/** The file as one raw text, read and written by the host API of 0.9.1 (read, writeOver, create, keep) and by the one
+ *  before it (loadData, saveData, stamp, backups), so the same tests run on the old code too. h.file is the file as an
+ *  object ("THROW": damaged text, "FAIL": cannot be read). */
+const FAIL = Symbol("cannot be read");
+function toText(v) {
+	if (v === null || v === undefined) return null;
+	if (v === "THROW") return '{"schema": 1, "com';
+	if (v === "FAIL") return FAIL;
+	if (typeof v === "string") return v;
+	return JSON.stringify(v, null, 2);
+}
 function fakeHost(initial) {
+	let text = toText(initial);
 	// The file's «date»: a number that grows with every change of the file (as its mtime would).
-	let file = initial;
 	let version = 1;
 	const h = {
+		get text() {
+			return text;
+		},
+		set text(v) {
+			text = v;
+			version++;
+		},
 		get file() {
-			return file;
+			if (text === null) return null;
+			if (text === FAIL) return "FAIL";
+			try {
+				return JSON.parse(text);
+			} catch {
+				return "THROW";
+			}
 		},
 		set file(v) {
-			file = v;
+			text = toText(v);
 			version++;
 		},
 		/** A read that gives other text while the file itself (its date) stays the same. */
 		quiet(v) {
-			file = v;
+			text = toText(v);
 		},
 		writes: [],
 		backups: 0,
 		beforeLoad: 0,
+		copies: [],
 		local: {},
 		fail: false,
+		// 0.9.1
+		async read() {
+			if (text === FAIL) throw new Error("disk busy");
+			return text;
+		},
+		async writeOver(base, t) {
+			if (h.fail) throw new Error("disk");
+			if (text === FAIL) throw new Error("disk busy");
+			if (text === null) throw new (L.NoFile ?? Error)();
+			if (text !== base) throw new (L.FileChanged ?? Error)();
+			h.writes.push(JSON.parse(t));
+			text = t;
+			version++;
+		},
+		async create(t) {
+			if (h.fail) throw new Error("disk");
+			if (text !== null) return false;
+			h.writes.push(JSON.parse(t));
+			text = t;
+			version++;
+			return true;
+		},
+		async keep(prefix, t) {
+			if (prefix === "data.broken") h.backups++;
+			else h.beforeLoad++;
+			h.copies.push({ prefix, text: t });
+			return `${prefix}-2026-12-15-000000-${h.copies.length}.json`;
+		},
+		// before 0.9.1
 		async loadData() {
-			if (h.file === "THROW") throw new SyntaxError("bad json");
-			if (h.file === "FAIL") throw new Error("disk busy");
-			return h.file ?? null;
+			if (text === FAIL) throw new Error("disk busy");
+			if (text === null) return null;
+			if (!text.trim()) throw new SyntaxError("data.json is empty");
+			return JSON.parse(text);
 		},
 		async stamp() {
-			return h.file === null || h.file === undefined ? "none" : String(version);
+			return text === null ? "none" : String(version);
 		},
 		async backupBeforeLoad() {
 			h.beforeLoad++;
 		},
 		async saveData(d) {
 			if (h.fail) throw new Error("disk");
-			h.writes.push(d);
-			h.file = d;
+			h.writes.push(JSON.parse(JSON.stringify(d)));
+			text = JSON.stringify(d, null, 2);
+			version++;
 		},
 		async backupBroken() {
 			h.backups++;
+			h.copies.push({ prefix: "data.broken", text });
 		},
 		loadLocal(k) {
 			return h.local[k] ?? null;
@@ -55,6 +112,10 @@ function fakeHost(initial) {
 	return h;
 }
 
+/** The checks of a damaged file made short for tests: 10 s → 60 ms, every 2 s → every 10 ms. */
+const QUICK = { checkFor: 60, checkEvery: 10 };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
 test("clampToStep: range, step and decimals", () => {
 	const d = { min: 0, max: 1, step: 0.1 };
 	assert.equal(L.clampToStep(d, 0.30000000000000004), 0.3);
@@ -64,7 +125,7 @@ test("clampToStep: range, step and decimals", () => {
 	assert.equal(L.clampToStep({ min: 0, max: 100, step: 5 }, Number.NaN), 0);
 });
 
-test("parseShared: empty, broken, old schema, newer, wrong values", () => {
+test("parseShared: empty, broken, old schema, newer, wrong values", async () => {
 	assert.equal(L.parseShared(null).status, "empty");
 	assert.equal(L.parseShared([1, 2]).status, "broken");
 	const old = L.parseShared({ common: { lessMotion: true }, dark: { view: "v2-dark" } });
@@ -73,10 +134,16 @@ test("parseShared: empty, broken, old schema, newer, wrong values", () => {
 	assert.equal(old.data.common.lessMotion, true);
 	assert.equal(old.data.dark.view, "v2-dark");
 	assert.equal(old.data.light.view, "v1-light", "missing side gets our advice");
+	// Круг 2, Б2: values this version does not understand stay as they are in data.json; the plugin applies advice.
 	const wrong = L.parseShared({ schema: 1, common: { lessMotion: "yes", futureThing: 7 }, dark: { view: "v1-light" } });
-	assert.equal(wrong.data.common.lessMotion, undefined, "a value of the wrong type is dropped");
+	assert.equal(wrong.status, "ok");
+	assert.equal(wrong.data.common.lessMotion, "yes", "a value of the wrong type is kept in the file");
 	assert.equal(wrong.data.common.futureThing, 7, "an unknown setting is kept for a newer version");
-	assert.equal(wrong.data.dark.view, "v1-dark", "a light look on the dark side falls back to advice");
+	assert.equal(wrong.data.dark.view, "v1-light", "a light look on the dark side is kept in the file");
+	const ws = new L.Store(fakeHost({ schema: 1, common: { lessMotion: "yes" }, dark: { view: "v1-light" } }), 100000);
+	await ws.load();
+	assert.equal(ws.stored("lessMotion", "dark"), undefined, "advice applies for a value of the wrong type");
+	assert.equal(ws.view("dark"), "v1-dark", "advice applies for a light look on the dark side");
 	const newer = L.parseShared({ schema: 99, common: {}, extra: { a: 1 } });
 	assert.equal(newer.status, "newer");
 	assert.deepEqual(newer.data.extra, { a: 1 });
@@ -99,30 +166,39 @@ test("Store: only changed values are kept, reset forgets, debounce writes once",
 	assert.deepEqual(h.file.common, {});
 });
 
-test("Store: a broken file is backed up, never written on its own, written after a change", async () => {
+test("Store: a damaged file is checked first, then copied; a change never writes over it (plan v4, 2.3–2.5)", async () => {
 	const h = fakeHost("THROW");
-	const s = new L.Store(h, 0);
+	const s = new L.Store(h, 0, QUICK);
 	await s.load();
+	assert.equal(s.status, "checking", "maybe Sync is still writing it");
+	assert.equal(h.backups, 0, "no copy while it is checked");
+	await wait(150);
 	assert.equal(s.status, "broken");
 	assert.equal(h.backups, 1);
 	assert.equal(s.canWrite, false);
-	await s.flush();
-	assert.equal(h.writes.length, 0, "loading alone writes nothing");
 	s.set("lessMotion", "dark", true);
 	await s.flush();
-	assert.equal(h.writes.length, 1, "the person's change writes a new file");
+	assert.equal(h.writes.length, 0, "the person's change does not write over it");
+	assert.equal(s.canRewrite, true, "only the button can");
+	s.stop();
 });
 
 test("Store: a broken file whose copy failed is never written", async () => {
 	const h = fakeHost("THROW");
+	h.keep = async () => {
+		throw new Error("no copy");
+	};
 	h.backupBroken = async () => {
 		throw new Error("no copy");
 	};
-	const s = new L.Store(h, 0);
+	const s = new L.Store(h, 0, QUICK);
 	await s.load();
+	await wait(150);
 	s.set("lessMotion", "dark", true);
 	await s.flush();
 	assert.equal(h.writes.length, 0);
+	assert.equal(s.canRewrite, false);
+	s.stop();
 });
 
 test("Store: a newer file is read but not written", async () => {
@@ -812,15 +888,11 @@ test("settings tab title: section name squeezed and cut", () => {
 	assert.equal(L.sectionName("x".repeat(70)).length, 60);
 });
 
-test("settings window clear: the marked window is found by its title", () => {
-	assert.equal(L.markedWindow(["Obsidian", "lgs-x", "Настройки"], "lgs-x"), 1);
-	assert.equal(L.markedWindow(["Obsidian"], "lgs-x"), -1);
-});
-
 test("settings window clear: frameless wish added once to window.open features", () => {
 	assert.equal(L.withFrameless("width=900,height=700"), "width=900,height=700,transparent=yes");
 	assert.equal(L.withFrameless(undefined), "transparent=yes");
-	assert.equal(L.withFrameless("a=1, transparent=no"), "a=1, transparent=no");
+	// Plan v4, 3.1: a transparent=no of the features becomes yes (the window is made without a frame either way).
+	assert.equal(L.withFrameless("a=1, transparent=no"), "a=1, transparent=yes");
 });
 
 test("settings window clear: see-through first fill, full screen", () => {
@@ -1021,6 +1093,7 @@ test("Store: data.json read again only when it is not our own write and nothing 
 	h.file = "THROW";
 	assert.equal(await s.loadExternal(), false);
 	assert.equal(s.view("light"), "v2-light");
+	s.stop();
 });
 
 test("Store: a file from another device is taken, and this device's unwritten changes go on top (Codex 14.12, п. 6)", async () => {
@@ -1080,6 +1153,262 @@ test("Store: the echo of an older write of ours is not taken for a change from o
 	assert.equal(s.stored("lessMotion", "dark"), true, "the second change stays");
 });
 
+test("Store: a file that keeps changing under the write is never written over; the change waits (Codex 15.12 повторно, п. 6; plan v4, 2.1)", async () => {
+	const h = fakeHost({ schema: 1, common: {}, dark: { view: "v1-dark" }, light: { view: "v1-light" } });
+	const s = new L.Store(h, 100000);
+	await s.load();
+	// Sync writes the file every time right before our write.
+	let n = 0;
+	const over = h.writeOver;
+	h.writeOver = async (base, t) => {
+		const f = JSON.parse(h.text);
+		f.common.showHints = n++ % 2 === 0;
+		h.file = f;
+		return over(base, t);
+	};
+	s.set("lessMotion", "dark", true);
+	await s.flush();
+	assert.equal(h.writes.length, 0, "no write over a text that was not read");
+	assert.equal(s.unsaved, true, "the change waits");
+	s.stop();
+});
+
+test("Store: the file cannot be read while the plugin runs: the line shows, and the change is written when it reads again (DeepSeek 15.12 повторно, п. 9)", async () => {
+	const h = fakeHost({ schema: 1, common: {}, dark: { view: "v1-dark" }, light: { view: "v1-light" } });
+	const s = new L.Store(h, 100000);
+	await s.load();
+	let shown = 0;
+	s.onStatus = () => shown++;
+	s.onMissed = () => {};
+	h.file = "FAIL";
+	assert.equal(await s.loadExternal(), false);
+	assert.equal(s.status, "ok", "one failed read is not shown yet");
+	assert.equal(await s.loadExternal(), false);
+	assert.equal(s.status, "unreadable", "the second one is");
+	assert.equal(shown, 1);
+	s.set("lessMotion", "dark", true);
+	// Круг 2, П5: the first change not saved shows its line at once (one call).
+	assert.equal(shown, 2, "the line «not saved» comes");
+	await s.flush();
+	assert.equal(h.writes.length, 0, "nothing is written while the file cannot be read");
+	h.quiet({ schema: 1, common: {}, dark: { view: "v1-dark" }, light: { view: "v1-light" } });
+	await s.loadExternal();
+	assert.equal(s.status, "ok");
+	assert.equal(shown, 3, "the line goes away");
+	await s.flush();
+	assert.equal(h.writes.length, 1, "the change that waited is written");
+	assert.equal(h.writes[0].common.lessMotion, true);
+	s.stop();
+});
+
+const OKFILE = () => ({ schema: 1, common: {}, dark: { view: "v1-dark", values: {} }, light: { view: "v1-light", values: {} } });
+const tick = () => new Promise((r) => setImmediate(r));
+
+test("Store: a newer file stays newer after it could not be read for a while: nothing is written over it (Codex 0.9.1, п. 1)", async () => {
+	const newer = { schema: 99, common: {}, dark: { view: "v1-dark", values: {} }, light: { view: "v1-light", values: {} } };
+	const h = fakeHost(newer);
+	const s = new L.Store(h, 100000);
+	await s.load();
+	assert.equal(s.status, "newer");
+	s.onMissed = () => {};
+	h.file = "FAIL";
+	await s.loadExternal();
+	await s.loadExternal();
+	assert.equal(s.status, "unreadable");
+	s.set("lessMotion", "dark", true);
+	h.quiet(newer);
+	await s.loadExternal();
+	assert.equal(s.status, "newer", "the file reads again and is what it was: newer");
+	await s.flush();
+	assert.equal(h.writes.length, 0, "never written over");
+	s.stop();
+});
+
+test("Store: a file loaded here goes over a file Sync changed after the copy: that file is copied too (Codex 0.9.1, п. 3)", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000);
+	await s.load();
+	const mine = OKFILE();
+	mine.app = "lucent-glass-studio";
+	mine.common = { lessMotion: true };
+	assert.equal(await s.importJson(JSON.stringify(mine)), "ok");
+	assert.equal(h.beforeLoad, 1);
+	// Sync brings another device's file before the load is written.
+	const theirs = OKFILE();
+	theirs.dark.view = "v2-dark";
+	h.file = theirs;
+	assert.equal(await s.loadExternal(), false, "not taken while the whole loaded file waits");
+	await s.flush();
+	assert.equal(h.beforeLoad, 2, "the other device's file was copied before it was written over");
+	assert.equal(h.writes.length, 1);
+	assert.equal(h.writes[0].common.lessMotion, true);
+	s.stop();
+});
+
+test("Store: one failed read during a write, then the file reads again: the change is written by itself (Codex 0.9.1, п. 4)", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 5);
+	await s.load();
+	s.onMissed = () => {};
+	s.set("lessMotion", "dark", true);
+	h.quiet("FAIL");
+	await s.flush();
+	assert.equal(h.writes.length, 0);
+	assert.equal(s.status, "ok", "one failure is not shown");
+	h.quiet(OKFILE());
+	// The read again (the store's own timer calls it in 1,5 s): the waiting change is queued, no flush by hand.
+	await s.loadExternal();
+	await new Promise((r) => setTimeout(r, 60));
+	assert.equal(h.writes.length, 1, "written by the store's own timer");
+	assert.equal(h.writes[0].common.lessMotion, true);
+	s.stop();
+});
+
+test("Store: a file that stays unreadable is read again less and less often (Codex 0.9.1, п. 12)", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000);
+	await s.load();
+	mock.timers.enable({ apis: ["setTimeout"] });
+	try {
+		let calls = 0;
+		s.onMissed = () => {
+			calls++;
+			void s.loadExternal();
+		};
+		h.file = "FAIL";
+		await s.loadExternal();
+		mock.timers.tick(1500);
+		await tick();
+		assert.equal(calls, 1, "first again in 1,5 s");
+		mock.timers.tick(1500);
+		await tick();
+		assert.equal(calls, 1, "the next one waits longer");
+		mock.timers.tick(1500);
+		await tick();
+		assert.equal(calls, 2, "in 3 s");
+		h.file = OKFILE();
+		mock.timers.tick(6000);
+		await tick();
+		assert.equal(calls, 3);
+		assert.equal(s.status, "ok", "read well: back to ok");
+	} finally {
+		s.stop();
+		mock.timers.reset();
+	}
+});
+
+test("Store: a saved file with a damaged value of a known setting is refused whole (DeepSeek 0.9.1, п. 10)", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000);
+	await s.load();
+	const bad = OKFILE();
+	bad.app = "lucent-glass-studio";
+	bad.common = { lessMotion: "maybe" };
+	assert.equal(await s.importJson(JSON.stringify(bad)), "bad");
+	s.stop();
+});
+
+test("Store: Sync brings a file while the copy for a load is made: that file is copied, not lost (Codex 0.9.1 повторно, п. 1)", async () => {
+	const h = fakeHost(OKFILE());
+	const theirs = OKFILE();
+	theirs.dark.view = "v2-dark";
+	const keep = h.keep;
+	h.keep = async (p, t) => {
+		const name = await keep(p, t);
+		if (h.beforeLoad === 1) h.file = theirs;
+		return name;
+	};
+	h.backupBeforeLoad = async () => {
+		h.beforeLoad++;
+		if (h.beforeLoad === 1) h.file = theirs;
+	};
+	const s = new L.Store(h, 100000);
+	await s.load();
+	const mine = OKFILE();
+	mine.app = "lucent-glass-studio";
+	mine.common = { lessMotion: true };
+	assert.equal(await s.importJson(JSON.stringify(mine)), "ok");
+	assert.equal(h.beforeLoad, 2, "the file changed while it was copied: copied again");
+	await s.flush();
+	assert.equal(h.beforeLoad, 2, "the copied file is the one written over: no third copy");
+	assert.equal(h.writes.length, 1);
+	s.stop();
+});
+
+test("Store: a broken file found by a write is not written over when it merely reads again (Codex 0.9.1 повторно, п. 9)", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000, QUICK);
+	await s.load();
+	s.set("lessMotion", "dark", true);
+	h.file = [1, 2];
+	await s.flush();
+	await wait(150);
+	assert.equal(s.status, "broken");
+	assert.equal(h.backups, 1);
+	await s.loadExternal();
+	await s.flush();
+	assert.equal(h.writes.length, 0, "no write without the button");
+	s.stop();
+});
+
+test("Store: a load waiting while the file was newer goes on once the file is one this plugin can write (Codex 0.9.1 повторно, п. 8)", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000);
+	await s.load();
+	const mine = OKFILE();
+	mine.app = "lucent-glass-studio";
+	mine.common = { lessMotion: true };
+	assert.equal(await s.importJson(JSON.stringify(mine)), "ok");
+	h.file = { schema: 99, common: {}, dark: { view: "v1-dark", values: {} }, light: { view: "v1-light", values: {} } };
+	await s.flush();
+	assert.equal(s.status, "newer");
+	assert.equal(h.writes.length, 0);
+	const theirs = OKFILE();
+	theirs.dark.view = "v2-dark";
+	h.file = theirs;
+	await s.loadExternal();
+	assert.equal(s.status, "ok");
+	await s.flush();
+	assert.equal(h.writes.length, 1, "the load is written");
+	assert.equal(h.writes[0].common.lessMotion, true);
+	assert.equal(h.beforeLoad, 2, "over a copy of the file it replaces");
+	s.stop();
+});
+
+test("Store: a saved file with a number far outside its range is refused (Codex 0.9.1 повторно, п. 14)", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000);
+	await s.load();
+	const bad = OKFILE();
+	bad.app = "lucent-glass-studio";
+	bad.dark.values = { glass: 999999 };
+	assert.equal(await s.importJson(JSON.stringify(bad)), "bad");
+	const fine = OKFILE();
+	fine.app = "lucent-glass-studio";
+	fine.dark.values = { glass: 40 };
+	assert.equal(await s.importJson(JSON.stringify(fine)), "ok");
+	await s.flush();
+	s.stop();
+});
+
+test("Store: a change made while the file was newer is not wiped when a file this plugin can write comes (DeepSeek 0.9.1 повторно, п. 1)", async () => {
+	const h = fakeHost({ schema: 99, common: {}, dark: { view: "v1-dark", values: {} }, light: { view: "v1-light", values: {} } });
+	const s = new L.Store(h, 100000);
+	await s.load();
+	assert.equal(s.status, "newer");
+	s.set("lessMotion", "dark", true);
+	const theirs = OKFILE();
+	theirs.dark.view = "v2-dark";
+	h.file = theirs;
+	assert.equal(await s.loadExternal(), true);
+	assert.equal(s.stored("lessMotion", "dark"), true, "the change made here stays on top");
+	assert.equal(s.shared.dark.view, "v2-dark", "the other device's file is taken under it");
+	await s.flush();
+	assert.equal(h.writes.length, 1);
+	assert.equal(h.writes[0].common.lessMotion, true);
+	s.stop();
+});
+
 test("Store: a file from outside, then the older one again: the older one is taken (Codex 0.4.0, п. 3)", async () => {
 	const h = fakeHost(null);
 	const s = new L.Store(h, 100000);
@@ -1125,19 +1454,22 @@ test("Store: a write that starts and ends while the file is read makes it read a
 	const old = JSON.parse(JSON.stringify(h.file));
 	old.common.showHints = false;
 	let n = 0;
+	const read = h.read;
 	const load = h.loadData;
-	h.loadData = async () => {
+	const stale = async (give) => {
 		n++;
 		if (n === 1) {
 			// While this read waits, the person changes something and it is written.
-			const stale = JSON.parse(JSON.stringify(old));
 			s.setView("dark", "v2-dark");
 			await s.flush();
-			return stale;
+			return give();
 		}
-		return load();
+		return null;
 	};
+	h.read = async () => (await stale(() => JSON.stringify(old, null, 2))) ?? read();
+	h.loadData = async () => (await stale(() => JSON.parse(JSON.stringify(old)))) ?? load();
 	await s.loadExternal();
+	h.read = read;
 	h.loadData = load;
 	assert.equal(s.view("dark"), "v2-dark", "the stale read did not put the old look back");
 });
@@ -1192,9 +1524,10 @@ test("Store: of two reads from outside only the newer one counts (Codex 0.4.0, s
 	newer.common.showHints = false;
 	let release;
 	const gate = new Promise((r) => (release = r));
+	const read = h.read;
 	const load = h.loadData;
 	let n = 0;
-	h.loadData = async () => {
+	const pick = async () => {
 		n++;
 		if (n === 1) {
 			await gate;
@@ -1202,11 +1535,14 @@ test("Store: of two reads from outside only the newer one counts (Codex 0.4.0, s
 		}
 		return newer;
 	};
+	h.read = async () => JSON.stringify(await pick(), null, 2);
+	h.loadData = pick;
 	const first = s.loadExternal();
 	const second = s.loadExternal();
 	assert.equal(await second, true);
 	release();
 	assert.equal(await first, false, "the older read is dropped");
+	h.read = read;
 	h.loadData = load;
 	assert.equal(s.view("dark"), "v1-dark");
 	assert.equal(s.stored("showHints", "dark"), false);
@@ -1214,23 +1550,26 @@ test("Store: of two reads from outside only the newer one counts (Codex 0.4.0, s
 
 test("Store: a broken file that Sync replaced with a good one is not written over (Codex 0.4.0, third look, п. 1)", async () => {
 	const h = fakeHost("THROW");
-	const s = new L.Store(h, 100000);
+	const s = new L.Store(h, 0, QUICK);
 	await s.load();
-	assert.equal(s.status, "broken");
+	assert.equal(s.status, "checking");
 	const good = { schema: 1, common: { showHints: false }, dark: { view: "v2-dark", values: {} }, light: { view: "v1-light", values: {} } };
 	h.file = good;
 	s.setView("light", "v1-white");
+	await wait(40);
 	await s.flush();
 	assert.equal(h.file.common.showHints, false, "the good file's settings are kept");
 	assert.equal(h.file.dark.view, "v2-dark");
 	assert.equal(h.file.light.view, "v1-white", "our change on top");
-	// Broken again later: no write over it without a new copy.
+	// Broken again later: nothing is written over it, and it gets its own copy.
 	const copies = h.backups;
 	h.file = "THROW";
 	s.setView("light", "v1-light");
 	await s.flush();
+	await wait(150);
 	assert.equal(h.file, "THROW", "not written over");
 	assert.equal(h.backups, copies + 1, "a new copy was made");
+	s.stop();
 });
 
 test("window bounds: Windows' rounding is taken off once, a big miss is left alone", () => {
@@ -1358,6 +1697,9 @@ test("import: only a whole saved file; nothing changes when it cannot be written
 	hc.backupBeforeLoad = async () => {
 		throw new Error("no room");
 	};
+	hc.keep = async () => {
+		throw new Error("no room");
+	};
 	assert.equal(await c.importJson(whole), "nocopy");
 	assert.equal(c.view("dark"), "v2-dark");
 });
@@ -1372,7 +1714,7 @@ test("export keeps settings of newer versions (DeepSeek 15.12, п. 15)", async (
 	assert.deepEqual(out.later, { a: 1 });
 });
 
-test("Store: a file that cannot be read is never written over; a broken one only after its own copy (Codex 15.12, п. 3)", async () => {
+test("Store: a file that cannot be read is never written over (Codex 15.12, п. 3)", async () => {
 	const h = fakeHost("FAIL");
 	const s = new L.Store(h, 0);
 	await s.load();
@@ -1381,19 +1723,7 @@ test("Store: a file that cannot be read is never written over; a broken one only
 	s.set("lessMotion", "dark", true);
 	await s.flush();
 	assert.equal(h.writes.length, 0, "nothing written over a file that could not be read");
-	// Broken: copied; then Sync brings another broken file: the copy does not count for it.
-	const hb = fakeHost("THROW");
-	const b = new L.Store(hb, 0);
-	await b.load();
-	assert.equal(hb.backups, 1);
-	hb.file = "THROW"; // another broken file (a new date)
-	b.set("lessMotion", "dark", true);
-	await b.flush();
-	assert.equal(hb.writes.length, 0, "not written over a broken file that was not copied");
-	assert.equal(hb.backups, 2, "that file got its own copy");
-	b.set("lessMotion", "dark", false);
-	await b.flush();
-	assert.equal(hb.writes.length, 1, "after its copy, the change is written");
+	s.stop();
 	// A file that cannot be read at the time of a write: the change waits.
 	const hw = fakeHost(null);
 	const w = new L.Store(hw, 0);
@@ -1403,23 +1733,7 @@ test("Store: a file that cannot be read is never written over; a broken one only
 	await w.flush();
 	assert.equal(hw.writes.length, 0);
 	assert.equal(w.unsaved, true);
-});
-
-test("Store: our own write is told by the file's date, not by its text (Codex and DeepSeek 15.12, п. 4)", async () => {
-	const h = fakeHost(null);
-	const s = new L.Store(h, 100000);
-	await s.load();
-	s.setView("dark", "v2-dark");
-	await s.flush();
-	const a = JSON.parse(JSON.stringify(h.file));
-	s.setView("dark", "v1-dark");
-	await s.flush();
-	// Obsidian reports our write: the file is that very write (same date): nothing taken.
-	assert.equal(await s.loadExternal(), false);
-	// Another device writes back the text of our first write (a new date): taken.
-	h.file = a;
-	assert.equal(await s.loadExternal(), true);
-	assert.equal(s.view("dark"), "v2-dark");
+	w.stop();
 });
 
 test("Store: a file changed between the read and the write is read again before writing (Codex and DeepSeek 15.12, п. 1)", async () => {
@@ -1428,21 +1742,31 @@ test("Store: a file changed between the read and the write is read again before 
 	await s.load();
 	s.setView("dark", "v1-dark");
 	await s.flush();
-	const load = h.loadData;
 	let n = 0;
-	h.loadData = async () => {
-		const got = await load();
+	const after = () => {
 		n++;
 		if (n === 1) {
 			// Right after this read another device writes the file.
-			const other = JSON.parse(JSON.stringify(got));
+			const other = JSON.parse(h.text);
 			other.common.showHints = false;
 			h.file = other;
 		}
+	};
+	const read = h.read;
+	const load = h.loadData;
+	h.read = async () => {
+		const got = await read();
+		after();
+		return got;
+	};
+	h.loadData = async () => {
+		const got = await load();
+		after();
 		return got;
 	};
 	s.setView("light", "v1-white");
 	await s.flush();
+	h.read = read;
 	h.loadData = load;
 	assert.ok(n >= 2, "read again");
 	assert.equal(h.file.common.showHints, false, "the other device's change is kept");
@@ -1463,4 +1787,512 @@ test("import: a file with a look this version does not know is refused (Codex 15
 	await s.load();
 	const bad = JSON.stringify({ app: "lucent-glass-studio", schema: 1, common: {}, dark: { view: "wrong", values: {} }, light: { view: "wrong", values: {} } });
 	assert.equal(await s.importJson(bad), "bad");
+});
+
+// ---- 0.9.1, случай 2: испорченный data.json и Sync (план v4, 2.1–2.8; v5, 2.A–2.D). — Claude, 15.12.2026 ----
+
+/** Sync writes the file once, right before the given host call. */
+function syncBefore(h, names, change) {
+	let once = true;
+	for (const name of names) {
+		const orig = h[name];
+		h[name] = async (...a) => {
+			if (once) {
+				once = false;
+				change();
+			}
+			return orig(...a);
+		};
+	}
+}
+
+test("Store 0.9.1 (2.1): Sync writes between our read and our write: its change is kept, ours goes on top", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000);
+	await s.load();
+	syncBefore(h, ["writeOver", "saveData"], () => {
+		const f = JSON.parse(h.text);
+		f.common.showHints = false;
+		h.file = f;
+	});
+	s.set("lessMotion", "dark", true);
+	await s.flush();
+	assert.equal(h.file.common.showHints, false, "the other device's change is not written over");
+	assert.equal(h.file.common.lessMotion, true, "ours on top");
+	assert.equal(s.stored("showHints", "dark"), false, "and taken here");
+	assert.equal(s.unsaved, false);
+	s.stop();
+});
+
+test("Store 0.9.1 (2.2): no file, but one comes right before ours is made: it is not written over", async () => {
+	const h = fakeHost(null);
+	const s = new L.Store(h, 100000);
+	await s.load();
+	const theirs = OKFILE();
+	theirs.common.showHints = false;
+	theirs.dark.view = "v2-dark";
+	syncBefore(h, ["create", "saveData"], () => (h.file = theirs));
+	s.set("lessMotion", "dark", true);
+	await s.flush();
+	assert.equal(h.file.common.showHints, false);
+	assert.equal(h.file.dark.view, "v2-dark");
+	assert.equal(h.file.common.lessMotion, true);
+	s.stop();
+});
+
+test("Store 0.9.1 (2.2): a whole file removed while running is taken as no file; the next change makes it again", async () => {
+	const f = OKFILE();
+	f.dark.view = "v2-dark";
+	const h = fakeHost(f);
+	const s = new L.Store(h, 100000);
+	await s.load();
+	h.file = null;
+	assert.equal(await s.loadExternal(), true);
+	assert.equal(s.status, "empty");
+	assert.equal(s.view("dark"), "v1-dark", "our advice, as before 0.9.1");
+	s.set("lessMotion", "dark", true);
+	await s.flush();
+	assert.equal(h.file.common.lessMotion, true);
+	assert.equal(s.status, "ok");
+	s.stop();
+});
+
+test("Store 0.9.1 (2.3): a damaged text from outside is checked first: no copy, settings stay; a whole file within the time is taken", async () => {
+	const f = OKFILE();
+	f.dark.view = "v2-dark";
+	const h = fakeHost(f);
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	h.file = "THROW";
+	await s.loadExternal();
+	assert.equal(s.status, "checking");
+	assert.equal(s.view("dark"), "v2-dark", "the settings in memory stay as they were");
+	assert.equal(h.backups, 0, "no copy while it is checked");
+	assert.equal(s.canWrite, false);
+	const theirs = OKFILE();
+	theirs.common.showHints = false;
+	h.file = theirs;
+	await wait(40);
+	assert.equal(s.status, "ok", "read again by its own timer and taken");
+	assert.equal(s.view("dark"), "v1-dark");
+	assert.equal(s.stored("showHints", "dark"), false);
+	assert.equal(h.backups, 0, "never counted as damaged");
+	s.stop();
+});
+
+test("Store 0.9.1 (2.D): a damaged text that keeps changing is never declared damaged; the time starts again each time", async () => {
+	const h = fakeHost("THROW");
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	for (let i = 0; i < 8; i++) {
+		h.text = `{"cut ${i}`;
+		await wait(20);
+	}
+	assert.equal(s.status, "checking", "160 ms of changes, 60 ms needed with one text");
+	assert.equal(h.backups, 0);
+	await wait(150);
+	assert.equal(s.status, "broken");
+	assert.equal(h.copies.length, 1);
+	assert.equal(h.copies[0].text, '{"cut 7', "the copy is of the very text that stayed");
+	s.stop();
+});
+
+test("Store 0.9.1 (2.D): a change made while the file is checked goes on top of the whole file that comes", async () => {
+	const h = fakeHost("THROW");
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	s.set("lessMotion", "dark", true);
+	await s.flush();
+	assert.equal(h.writes.length, 0);
+	assert.equal(s.unsaved, true);
+	const theirs = OKFILE();
+	theirs.common.showHints = false;
+	h.file = theirs;
+	await wait(40);
+	await s.flush();
+	assert.equal(h.file.common.showHints, false);
+	assert.equal(h.file.common.lessMotion, true);
+	assert.equal(s.unsaved, false);
+	s.stop();
+});
+
+test("Store 0.9.1 (2.4): the copy counts only when the file did not change while it was made", async () => {
+	const h = fakeHost("THROW");
+	const keep = h.keep;
+	h.keep = async (p, t) => {
+		const name = await keep(p, t);
+		if (h.copies.length === 1) h.text = '{"other cut';
+		return name;
+	};
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	await wait(100);
+	assert.ok(h.copies.length >= 1);
+	assert.notEqual(s.copyName, "data.broken-2026-12-15-000000-1.json", "the first copy does not count");
+	await wait(200);
+	assert.equal(s.status, "broken");
+	assert.equal(h.copies.at(-1).text, '{"other cut');
+	assert.equal(s.copyName, `data.broken-2026-12-15-000000-${h.copies.length}.json`);
+	assert.equal(s.canRewrite, true);
+	s.stop();
+});
+
+test("Store 0.9.1 (2.4): a copy that cannot be read back the same: no copy, no button, the file is left alone", async () => {
+	const h = fakeHost("THROW");
+	h.keep = async () => {
+		throw new Error("read back differs");
+	};
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	await wait(150);
+	assert.equal(s.status, "broken");
+	assert.equal(s.copyFailed, true);
+	assert.equal(s.copyName, null);
+	assert.equal(s.canRewrite, false);
+	assert.equal(await s.rewriteBroken(), "locked");
+	assert.equal(h.text, '{"schema": 1, "com');
+	s.stop();
+});
+
+test("Store 0.9.1 (2.5): the button writes the settings over the damaged file it copied; the copy stays", async () => {
+	const h = fakeHost("THROW");
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	s.set("lessMotion", "dark", true);
+	await wait(150);
+	assert.equal(s.status, "broken");
+	assert.equal(h.writes.length, 0, "the change alone never writes over it");
+	assert.equal(await s.rewriteBroken(), "ok");
+	assert.equal(s.status, "ok");
+	assert.equal(h.file.common.lessMotion, true);
+	assert.equal(h.copies.length, 1);
+	assert.equal(h.copies[0].text, '{"schema": 1, "com');
+	assert.equal(s.canRewrite, false);
+	assert.equal(s.unsaved, false);
+	s.stop();
+});
+
+test("Store 0.9.1 (2.A): the button goes with any change of the file after its copy", async () => {
+	const ready = async () => {
+		const h = fakeHost("THROW");
+		const s = new L.Store(h, 0, QUICK);
+		await s.load();
+		await wait(150);
+		assert.equal(s.canRewrite, true);
+		return { h, s };
+	};
+	// Removed: nothing is made in its place.
+	{
+		const { h, s } = await ready();
+		h.file = null;
+		assert.equal(await s.rewriteBroken(), "changed");
+		assert.equal(h.text, null, "no file made by the button");
+		assert.equal(s.canRewrite, false);
+		assert.equal(s.status, "checking");
+		s.stop();
+	}
+	// A whole file came: taken, not written over.
+	{
+		const { h, s } = await ready();
+		const theirs = OKFILE();
+		theirs.dark.view = "v2-dark";
+		h.file = theirs;
+		assert.equal(await s.rewriteBroken(), "changed");
+		assert.equal(h.writes.length, 0);
+		assert.equal(s.status, "ok");
+		assert.equal(s.view("dark"), "v2-dark");
+		s.stop();
+	}
+	// Another damaged text (empty too): checked again and copied again; the button only after the new copy.
+	{
+		const { h, s } = await ready();
+		h.text = "";
+		assert.equal(await s.rewriteBroken(), "changed");
+		assert.equal(s.status, "checking");
+		assert.equal(s.canRewrite, false);
+		await wait(150);
+		assert.equal(s.status, "broken");
+		assert.equal(h.copies.length, 2);
+		assert.equal(h.copies[1].text, "");
+		assert.equal(s.canRewrite, true);
+		s.stop();
+	}
+	// Changed inside Obsidian's own check of the write: not tried again on its own.
+	{
+		const { h, s } = await ready();
+		syncBefore(h, ["writeOver"], () => (h.text = '{"third cut'));
+		assert.equal(await s.rewriteBroken(), "changed");
+		assert.equal(h.writes.length, 0);
+		assert.equal(h.text, '{"third cut');
+		assert.equal(s.status, "checking");
+		s.stop();
+	}
+});
+
+test("Store 0.9.1 (2.B): Sync putting our older text back after its own is taken; Obsidian reporting our two quick writes is not", async () => {
+	const h = fakeHost(null);
+	const s = new L.Store(h, 100000);
+	await s.load();
+	s.setView("dark", "v2-dark");
+	await s.flush();
+	const A = h.text;
+	// Two quick writes of ours: A then B; Obsidian reports A late — not a change from outside.
+	s.setView("dark", "v1-dark");
+	await s.flush();
+	h.text = A;
+	assert.equal(await s.loadExternal(), false, "our own write");
+	// Sync: B' from another device, then our A again.
+	const other = JSON.parse(A);
+	other.common.showHints = false;
+	h.file = other;
+	assert.equal(await s.loadExternal(), true);
+	h.text = A;
+	assert.equal(await s.loadExternal(), true, "A after a file from outside is a change");
+	assert.equal(s.view("dark"), "v2-dark");
+	assert.equal(s.stored("showHints", "dark"), undefined);
+	s.stop();
+});
+
+test("Store 0.9.1 (2.C): Sync changes the file after a load was copied: the new file is copied too, the load goes over it", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000);
+	await s.load();
+	const mine = OKFILE();
+	mine.app = "lucent-glass-studio";
+	mine.common = { lessMotion: true };
+	assert.equal(await s.importJson(JSON.stringify(mine)), "ok");
+	const theirs = OKFILE();
+	theirs.dark.view = "v2-dark";
+	h.file = theirs;
+	const theirsText = h.text;
+	await s.flush();
+	assert.equal(h.beforeLoad, 2);
+	assert.equal(h.copies.at(-1).text, theirsText, "the very file written over was copied");
+	assert.equal(h.file.common.lessMotion, true);
+	assert.equal(h.file.dark.view, "v1-dark", "the loaded settings");
+	s.stop();
+});
+
+test("Store 0.9.1 (2.C): the new file cannot be copied: the load is dropped, the new file is taken, the line says so", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000);
+	await s.load();
+	const mine = OKFILE();
+	mine.app = "lucent-glass-studio";
+	mine.common = { lessMotion: true };
+	assert.equal(await s.importJson(JSON.stringify(mine)), "ok");
+	h.keep = async () => {
+		throw new Error("no room");
+	};
+	h.backupBeforeLoad = h.keep;
+	const theirs = OKFILE();
+	theirs.dark.view = "v2-dark";
+	h.file = theirs;
+	await s.flush();
+	assert.equal(h.writes.length, 0);
+	assert.equal(h.file.dark.view, "v2-dark");
+	assert.equal(s.view("dark"), "v2-dark");
+	assert.equal(s.stored("lessMotion", "dark"), undefined);
+	assert.equal(s.importLost, true);
+	s.stop();
+});
+
+test("Store 0.9.1 (2.7): a load is refused while the file is checked or damaged, even with its copy", async () => {
+	const h = fakeHost("THROW");
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	const mine = OKFILE();
+	mine.app = "lucent-glass-studio";
+	mine.common = { lessMotion: true };
+	assert.equal(await s.importJson(JSON.stringify(mine)), "locked", "checked");
+	await wait(150);
+	assert.equal(s.status, "broken");
+	assert.ok(s.copyName);
+	assert.equal(await s.importJson(JSON.stringify(mine)), "locked", "damaged");
+	await s.flush();
+	assert.equal(h.writes.length, 0);
+	assert.equal(s.stored("lessMotion", "dark"), undefined, "nothing changed even in memory");
+	s.stop();
+});
+
+test("Store 0.9.1 (2.8): JSON null and an empty file are damaged, not «no settings»", async () => {
+	for (const text of ["null", "", "  \n"]) {
+		const h = fakeHost(text);
+		const s = new L.Store(h, 0, QUICK);
+		await s.load();
+		assert.equal(s.status, "checking", JSON.stringify(text));
+		s.set("lessMotion", "dark", true);
+		await s.flush();
+		assert.equal(h.writes.length, 0, JSON.stringify(text));
+		s.stop();
+	}
+});
+
+test("Store 0.9.1 (2.8): the settings hear of each change of the file's state", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	const seen = [];
+	s.onStatus = () => seen.push(s.status);
+	h.file = "THROW";
+	await s.loadExternal();
+	await wait(150);
+	const states = seen.filter((x, i) => x !== seen[i - 1]);
+	assert.deepEqual(states.slice(0, 2), ["checking", "broken"]);
+	assert.equal(await s.rewriteBroken(), "ok");
+	assert.equal(seen.at(-1), "ok");
+	s.stop();
+});
+
+test("Store 0.9.1 (2.8): the new lines of the settings are there in English and Russian", () => {
+	const keys = ["tab.checking", "tab.broken", "tab.brokenNoCopy", "tab.rewrite.name", "tab.rewrite.desc", "tab.rewrite.button", "tab.rewrite.done", "tab.rewrite.changed", "tab.unsaved", "tab.importLost"];
+	for (const code of ["en", "ru"]) for (const k of keys) assert.ok(L.ALL_LOCALES[code][k]?.trim(), `${code}: ${k}`);
+	assert.ok(L.ALL_LOCALES.en["tab.broken"].includes("{name}"));
+	assert.ok(L.ALL_LOCALES.ru["tab.broken"].includes("{name}"));
+});
+
+// ---- 0.9.1: замечания Codex к коду (ревью кода 0.9.1, п. 1, 2, 3, 6, 8, 9). — Claude, 15.12.2026 ----
+
+test("Store 0.9.1 (Codex п. 1): a change made while the button writes is not lost; it is written after", async () => {
+	const h = fakeHost("THROW");
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	await wait(150);
+	assert.equal(s.canRewrite, true);
+	const over = h.writeOver;
+	h.writeOver = async (b, t) => {
+		// The person moves a slider while the write is on its way.
+		s.set("lessMotion", "dark", true);
+		return over(b, t);
+	};
+	assert.equal(await s.rewriteBroken(), "ok");
+	h.writeOver = over;
+	await s.flush();
+	assert.equal(h.file.common.lessMotion, true, "written after the button's write");
+	assert.equal(s.unsaved, false);
+	s.stop();
+});
+
+test("Store 0.9.1 (Codex п. 2): a load dropped for want of a copy keeps what the person changed after it", async () => {
+	const h = fakeHost(OKFILE());
+	const s = new L.Store(h, 100000);
+	await s.load();
+	const mine = OKFILE();
+	mine.app = "lucent-glass-studio";
+	mine.dark.view = "v2-dark";
+	assert.equal(await s.importJson(JSON.stringify(mine)), "ok");
+	// Sync brings a file; its copy cannot be made, and while it is tried the person changes a setting.
+	const theirs = OKFILE();
+	theirs.common.showHints = false;
+	h.file = theirs;
+	h.keep = async () => {
+		s.set("lessMotion", "dark", true);
+		throw new Error("no room");
+	};
+	await s.flush();
+	assert.equal(s.importLost, true);
+	assert.equal(h.file.common.showHints, false, "the file from Sync is kept");
+	assert.equal(h.file.dark.view, "v1-dark", "the load is dropped");
+	assert.equal(h.file.common.lessMotion, true, "the person's own change is written over it");
+	assert.equal(s.stored("lessMotion", "dark"), true);
+	await s.flush();
+	s.stop();
+});
+
+test("Store 0.9.1 (Codex п. 3): our writes seen back, then Sync puts the older one back: taken, and a change goes on top of it", async () => {
+	const h = fakeHost(null);
+	const s = new L.Store(h, 100000);
+	await s.load();
+	s.setView("dark", "v2-dark");
+	await s.flush();
+	const A = h.text;
+	assert.equal(await s.loadExternal(), false, "Obsidian reports A");
+	s.set("showHints", "dark", false);
+	await s.flush();
+	assert.equal(await s.loadExternal(), false, "Obsidian reports B");
+	h.text = A;
+	assert.equal(await s.loadExternal(), true, "Sync's A is a change from outside");
+	assert.equal(s.stored("showHints", "dark"), undefined);
+	s.set("lessMotion", "dark", true);
+	await s.flush();
+	assert.equal(h.file.common.showHints, undefined, "A is kept, not B");
+	assert.equal(h.file.common.lessMotion, true);
+	s.stop();
+});
+
+test("Store 0.9.1 (Codex п. 6): the button goes once the write found the file changed, even when it cannot be read then", async () => {
+	const h = fakeHost("THROW");
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	await wait(150);
+	assert.equal(s.canRewrite, true);
+	const read = h.read;
+	h.writeOver = async () => {
+		h.read = async () => {
+			throw new Error("disk busy");
+		};
+		throw new L.FileChanged();
+	};
+	assert.equal(await s.rewriteBroken(), "changed");
+	assert.equal(s.canRewrite, false, "no button after a change was found");
+	assert.equal(s.status, "checking");
+	h.read = read;
+	s.stop();
+});
+
+test("Store 0.9.1 (Codex п. 6): the button goes even when the file came back to the copied text meanwhile", async () => {
+	const h = fakeHost("THROW");
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	await wait(150);
+	const base = h.text;
+	h.writeOver = async () => {
+		throw new L.FileChanged();
+	};
+	assert.equal(await s.rewriteBroken(), "changed");
+	assert.equal(h.text, base);
+	assert.equal(s.canRewrite, false);
+	assert.equal(s.status, "checking", "checked and copied again");
+	s.stop();
+});
+
+test("Store 0.9.1 (Codex п. 8): a whole file found by the check is applied (the plugin repaints)", async () => {
+	const h = fakeHost("THROW");
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	let taken = 0;
+	s.onTaken = () => taken++;
+	const theirs = OKFILE();
+	theirs.dark.view = "v2-dark";
+	h.file = theirs;
+	await wait(40);
+	assert.equal(s.view("dark"), "v2-dark");
+	assert.equal(taken, 1);
+	s.stop();
+});
+
+test("Store 0.9.1 (Codex п. 9): a read of the check that ends after a newer read from outside does not count", async () => {
+	const f = OKFILE();
+	const h = fakeHost(f);
+	const s = new L.Store(h, 0, QUICK);
+	await s.load();
+	h.file = "THROW";
+	await s.loadExternal();
+	assert.equal(s.status, "checking");
+	// The check's next read sees a whole file but ends late; meanwhile Sync writes another damaged text and Obsidian reports it.
+	const read = h.read;
+	let release;
+	const whole = JSON.stringify(OKFILE(), null, 2);
+	h.read = () => {
+		h.read = read;
+		return new Promise((r) => (release = () => r(whole)));
+	};
+	await wait(15);
+	assert.ok(release, "the check is reading");
+	h.text = '{"second cut';
+	await s.loadExternal();
+	release();
+	await wait(5);
+	assert.equal(s.status, "checking", "the late whole read is dropped: the newer damaged text is checked");
+	s.stop();
 });

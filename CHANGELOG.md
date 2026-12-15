@@ -2,6 +2,18 @@
 
 What changed in each version of Lucent Glass Studio, newest first. The same notes are on the [Releases](https://github.com/4-Humans/lucent-glass-studio/releases) page.
 
+## 0.9.1 (2026-12-15)
+
+Fixes after two rounds of code review.
+
+- **Readable warnings.** In the dark theme the warning line in the settings is lighter and reads well on highlighted rows too.
+- **The settings window.** It opens see-through, without a Windows frame, and gets its own fill back when the plugin is turned off, also after a close that was called off. It is found when Obsidian moves the settings into it a moment later, and a window of another plugin opened at the same time is left as it is. Dragging the window by its top strip ends cleanly when the pointer is cancelled, lost or let go outside the window.
+- **A damaged settings file is never written over by itself.** The plugin keeps a copy of it next to data.json and names the copy in the settings; a button there writes your settings over the damaged file. Values of the wrong kind are not applied. When your changes cannot be saved, the settings say so.
+- **Settings with Sync.** A late echo of the plugin's own write is no longer taken for a change from another device, and a file that cannot be read is no longer taken for a missing one.
+- **Load from file.** The load and its write are one step, and a second load waits for the first. When a load has to be dropped, the changes you made before it are kept. A notice tells whether the loaded settings were saved.
+- **Save to file.** Settings this version does not understand are left out, and a notice says so. When the settings file was made by a newer version, saving to a file is off.
+- **Cleaner unload.** Timers, window changes and marks of every part go away when the plugin is turned off.
+
 ## 0.9.0 (2026-12-15)
 
 Release candidate for 1.0.

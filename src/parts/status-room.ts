@@ -78,18 +78,31 @@ export class StatusRoom extends Part {
 			if (top === null) return;
 			const cur = parseFloat(p.style.getPropertyValue("--gistwise-top"));
 			if (Math.abs(cur - top) > 0.5) {
-				// GistWise's own value from before is kept, to be given back (DeepSeek 15.12, п. 13).
-				if (!gwBefore.has(p)) gwBefore.set(p, p.style.getPropertyValue("--gistwise-top"));
+				// GistWise's own value from before is kept, to be given back (DeepSeek 15.12, п. 13); GistWise moved the panel
+				// itself since our last lift: its new value is the one to give back (DeepSeek 15.12 повторно, п. 10).
+				const now = p.style.getPropertyValue("--gistwise-top");
+				// Panels GistWise has taken away since are let go (Codex 0.9.1, п. 14).
+				for (const old of [...gwBefore.keys()]) if (!old.isConnected) {
+					gwBefore.delete(old);
+					gwOurs.delete(old);
+				}
+				// GistWise set the value again, or only its priority (DeepSeek 0.9.1, п. 12): that is the one to give back.
+				const prio = p.style.getPropertyPriority("--gistwise-top");
+				if (!gwBefore.has(p) || now !== gwOurs.get(p) || prio !== "") gwBefore.set(p, { v: now, prio: p.style.getPropertyPriority("--gistwise-top") });
 				const v = `${top}px`;
 				p.setCssProps({ "--gistwise-top": v });
 				gwOurs.set(p, v);
 			}
 		};
-		const gwBefore = new Map<HTMLElement, string>();
+		const gwBefore = new Map<HTMLElement, { v: string; prio: string }>();
 		const gwOurs = new Map<HTMLElement, string>();
 		/** GistWise's panel gets its own place back, unless GistWise moved it itself since. */
 		const giveGW = () => {
-			for (const [p, was] of gwBefore) if (p.style.getPropertyValue("--gistwise-top") === gwOurs.get(p)) p.setCssProps({ "--gistwise-top": was });
+			for (const [p, was] of gwBefore) {
+				if (p.style.getPropertyValue("--gistwise-top") !== gwOurs.get(p) || p.style.getPropertyPriority("--gistwise-top") !== "") continue;
+				if (was.prio) p.style.setProperty("--gistwise-top", was.v, was.prio);
+				else p.setCssProps({ "--gistwise-top": was.v });
+			}
 			gwBefore.clear();
 			gwOurs.clear();
 		};

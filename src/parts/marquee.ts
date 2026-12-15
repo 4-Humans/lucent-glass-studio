@@ -106,10 +106,11 @@ export class Marquee extends Part {
 		const seen = new WeakSet<HTMLInputElement>();
 		const wait = new WeakMap<HTMLInputElement, number>();
 		const again = (i: HTMLInputElement) => {
-			win.clearTimeout(wait.get(i));
+			this.cancelLater(win, wait.get(i));
 			wait.set(
 				i,
-				win.setTimeout(() => {
+				// The part's own timer: never runs after the part left the window (DeepSeek 15.12 повторно, п. 12).
+				this.later(win, () => {
 					wait.delete(i);
 					if (i.isConnected) setup(i);
 				}, 150),
@@ -127,7 +128,7 @@ export class Marquee extends Part {
 			? new win.MutationObserver((ms) => {
 					for (const m of ms) {
 						const i = asInput(m.target);
-						if (i) win.requestAnimationFrame(() => setup(i));
+						if (i) this.frame(win, () => setup(i));
 					}
 				})
 			: null;
@@ -207,7 +208,7 @@ export class Marquee extends Part {
 			const list = root.matches(SEL) ? [root] : Array.from(root.querySelectorAll(SEL));
 			for (const el of list) {
 				const i = asInput(el);
-				if (i) win.requestAnimationFrame(() => setup(i));
+				if (i) this.frame(win, () => setup(i));
 			}
 		};
 
@@ -260,7 +261,7 @@ export class Marquee extends Part {
 		const sRo = new win.ResizeObserver((es) => {
 			for (const e of es) {
 				const s = asSelect(e.target);
-				if (s) win.requestAnimationFrame(() => sSetup(s));
+				if (s) this.frame(win, () => sSetup(s));
 			}
 		});
 		const sScan = () => {
@@ -271,7 +272,7 @@ export class Marquee extends Part {
 					sSeen.add(s);
 					sRo.observe(s);
 				}
-				win.requestAnimationFrame(() => sSetup(s));
+				this.frame(win, () => sSetup(s));
 			}
 		};
 
@@ -319,7 +320,7 @@ export class Marquee extends Part {
 		};
 		const onChange = (e: Event) => {
 			const s = asSelect(e.target);
-			if (s && s.matches(SSEL)) win.requestAnimationFrame(() => sSetup(s));
+			if (s && s.matches(SSEL)) this.frame(win, () => sSetup(s));
 		};
 		this.listen(doc, undo, "focusin", onFocus);
 		this.listen(doc, undo, "change", onChange);

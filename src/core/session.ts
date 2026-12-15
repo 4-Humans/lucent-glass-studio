@@ -49,7 +49,7 @@ export class ThemeSession extends Component {
 		this.side = currentSide();
 		this.writer.paintNow(this.host.paintFor(this.side));
 		for (const P of PARTS) {
-			const part = new P({ hooks: this.hooks, observer: this.observer, app: this.host.app, accent: { set: (p) => this.host.setAccentPreset(p) }, value: (id) => this.host.value(id) });
+			const part = new P({ hooks: this.hooks, observer: this.observer, app: this.host.app, accent: { set: (p) => this.host.setAccentPreset(p) }, value: (id) => this.host.value(id), settingsBefore: () => this.windows.settingsBefore });
 			try {
 				this.addChild(part);
 				this.parts.push(part);

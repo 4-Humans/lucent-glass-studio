@@ -4,7 +4,7 @@
  */
 import { Notice, normalizePath, type App } from "obsidian";
 import { t } from "../i18n";
-import type { Store } from "../core/store";
+import { importNotice, type Store } from "../core/store";
 
 function stamp(d = new Date()): string {
 	const p = (n: number) => String(n).padStart(2, "0");
@@ -25,13 +25,19 @@ function freePath(app: App, base: string): string {
 }
 
 export async function saveToFile(app: App, store: Store): Promise<void> {
+	// A file of a newer version: what this version holds is not all of it (круг 2, Б2 п. 5).
+	if (!store.canExport) {
+		new Notice(t("io.exportNewer"));
+		return;
+	}
 	const base = t("io.fileName");
+	const out = store.exportData();
 	try {
 		// Another save may take the name between the check and the write: the next free name then.
 		let path = freePath(app, base);
 		for (let tries = 1; ; tries++) {
 			try {
-				await app.vault.create(path, store.exportJson());
+				await app.vault.create(path, out.text);
 				break;
 			} catch (e) {
 				if (tries >= 5 || !app.vault.getAbstractFileByPath(path)) throw e;
@@ -39,6 +45,7 @@ export async function saveToFile(app: App, store: Store): Promise<void> {
 			}
 		}
 		new Notice(t("io.saved", { path }));
+		if (out.partial) new Notice(t("io.exportPartial"));
 	} catch (e) {
 		console.error("Lucent Glass Studio: save to file", e);
 		new Notice(t("err.write"));
@@ -93,14 +100,14 @@ export function loadFromFile(doc: Document, store: Store, done: () => void, aliv
 					return;
 				}
 				if (!alive()) return;
-				const r = await store.importJson(text);
+				// The load and its write as one step; a second load waits for it (круг 2, Б4 п. 1а).
+				const r = await store.loadFile(text);
 				if (!alive()) return;
 				if (r === "ok") {
-					await store.flush();
-					if (!alive()) return;
-					// Success only when data.json holds it (Codex 14.12, п. 5); a failed write already said so itself.
-					if (!store.unsaved) new Notice(t("io.loaded"));
-					else if (!store.canWrite) new Notice(t("io.loadedUnsaved"));
+					// One notice for how the write ended (круг 2, П5): success only when data.json holds it (Codex 14.12, п. 5);
+					// the load dropped (plan v5, 2.C); not written now or not yet; a failed write already said so itself.
+					const say = importNotice(store);
+					if (say) new Notice(t(say));
 					done();
 				} else {
 					new Notice(t(r === "newer" ? "io.newer" : r === "locked" ? "io.locked" : r === "nocopy" ? "io.noCopy" : "io.bad"));

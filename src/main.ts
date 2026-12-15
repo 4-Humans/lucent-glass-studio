@@ -6,6 +6,7 @@
 import { Notice, Platform, Plugin, TFile, normalizePath } from "obsidian";
 import { initTexts, t } from "./i18n";
 import { Store, type StoreHost } from "./core/store";
+import { makeStoreHost } from "./core/store-host";
 import { SETTINGS, KIND_BOUND, settingById, cssValue, type AdviceContext, type Value } from "./core/registry";
 import { computePaint, effectiveValue, shownValue, FIELD_FX_CLASS } from "./core/paint";
 import { FIELD_COLORS, FIELD_COLOR_IDS, type FieldKind } from "./core/field";
@@ -55,6 +56,10 @@ export default class LucentGlassStudio extends Plugin {
 		this.store.onMissed = () => void this.onExternalSettingsChange();
 		// Our write found a newer data.json and took it in: repaint (Codex 0.4.0, п. 2).
 		this.store.onTaken = () => this.afterExternal();
+		// The file stopped or started being readable while the plugin runs: the line in the settings comes or goes.
+		this.store.onStatus = () => {
+			if (!this.gone) this.refreshTab();
+		};
 		this.store.onWriteError = (e) => {
 			console.error("Lucent Glass Studio: write", e);
 			if (this.writeErrorShown) return;
@@ -99,6 +104,7 @@ export default class LucentGlassStudio extends Plugin {
 		// Nothing repaints and nothing is said after the plugin is gone (Codex 0.4.0, п. 8; DeepSeek 15.12, п. 5).
 		this.store.onMissed = null;
 		this.store.onTaken = null;
+		this.store.onStatus = null;
 		this.store.onWriteError = (e) => console.error("Lucent Glass Studio: write", e);
 		this.giveAccentBack();
 		// The session is a child Component: Obsidian unloads it with the plugin and it takes everything away.
@@ -243,6 +249,8 @@ export default class LucentGlassStudio extends Plugin {
 		}
 		// The person chose another kind of background: a picture still being read for this side is dropped (Codex 15.12 повторно, п. 12).
 		if (id === "fieldKind") this.imageTurn[this.side]++;
+		// A slider let go on a new value: its preview became the value (DeepSeek 0.9.1 повторно, п. 11).
+		this.previewOn = false;
 		this.storeOrForget(id, v);
 		// The bar has only «без бликов» and «вспышка»: a highlight it cannot have goes back to ours.
 		if (id === "pickKind" && v === "bar" && ["run", "glow"].includes(String(this.value("hlKind")))) this.store.reset("hlKind", this.side);
@@ -286,6 +294,7 @@ export default class LucentGlassStudio extends Plugin {
 	setLive(id: string, shownNumber: number): void {
 		const def = settingById(id);
 		if (!def || def.kind !== "slider" || !def.cssVar || !this.session) return;
+		this.previewOn = true;
 		let v = shownNumber;
 		if (def.follows) v = Number((shownNumber - Number(this.shown(def.follows))).toFixed(6));
 		this.session.setLive(def.cssVar, cssValue(def, v), id === "fieldDim" || id === "fieldBlur" ? FIELD_FX_CLASS : undefined);
@@ -293,6 +302,21 @@ export default class LucentGlassStudio extends Plugin {
 			const note = settingById("glassNote");
 			if (note?.kind === "slider" && note.cssVar) this.session.setLive(note.cssVar, cssValue(note, Math.min(100, shownNumber + this.noteGap())));
 		}
+	}
+
+	/** A slider let go without a change (Esc, moved back to where it was): the preview goes, the settings as they are come
+	 *  back (Codex 15.12 повторно, п. 11). */
+	endLive(): void {
+		this.previewOn = false;
+		this.session?.repaintNow();
+	}
+
+	/** A slider's preview is on <body> and was neither kept nor dropped (the settings closed meanwhile). */
+	private previewOn = false;
+
+	/** The settings close: a preview still on goes (DeepSeek 0.9.1, п. 8). */
+	endLiveIfOn(): void {
+		if (this.previewOn) this.endLive();
 	}
 
 	/** A kind of glass: its class goes on and its numbers come back to the theme's own (Настройки.md, раздел 2). */
@@ -317,6 +341,8 @@ export default class LucentGlassStudio extends Plugin {
 
 	/** A kind of background: its own colours come with it (ours for that kind); the picture is kept for later. */
 	chooseField(kind: string): void {
+		// A picture still being read for this side is dropped (Codex 0.9.1, п. 8).
+		this.imageTurn[this.side]++;
 		this.storeOrForget("fieldKind", kind);
 		this.resetFieldColors();
 	}
@@ -342,19 +368,24 @@ export default class LucentGlassStudio extends Plugin {
 	}
 
 	/** A picture from the vault: its mean colour is measured once, here, and kept with it. */
-	async setFieldImage(file: TFile): Promise<void> {
+	async setFieldImage(file: TFile): Promise<boolean> {
 		// The side the person chose the picture for: Obsidian may switch light/dark while the picture is read (Codex 14.12,
 		// п. 18); everything of this choice goes to that side (Codex and DeepSeek 15.12, п. 6).
 		const side = this.side;
 		const turn = ++this.imageTurn[side];
+		// The background of this side as it was when the picture was chosen: a change of it meanwhile by any road (another
+		// kind, advice back, a loaded file, Sync) drops the picture too (Codex 0.9.1, п. 8).
+		const was = JSON.stringify(["fieldKind", "fieldImage"].map((id) => this.store.stored(id, side)));
 		const avg = await this.measureImage(file);
 		// Turned off meanwhile, or another picture was chosen for this side after this one: this one is dropped.
-		if (this.gone || turn !== this.imageTurn[side]) return;
+		if (this.gone || turn !== this.imageTurn[side]) return false;
+		if (JSON.stringify(["fieldKind", "fieldImage"].map((id) => this.store.stored(id, side))) !== was) return false;
 		this.store.set("fieldImage", side, file.path);
 		if (avg) this.store.set("fieldImageAvg", side, avg);
 		else this.store.reset("fieldImageAvg", side);
 		this.storeOrForget("fieldKind", "image", side);
 		this.session?.repaint();
+		return true;
 	}
 
 	/** Mean colour of a picture. */
@@ -445,6 +476,8 @@ export default class LucentGlassStudio extends Plugin {
 		const pr = presetById(id);
 		const v = pr && viewById(pr.view);
 		if (!pr || !v) return;
+		// A picture still being read for that side is dropped (Codex 0.9.1 повторно, п. 13).
+		this.imageTurn[v.side]++;
 		this.store.setView(v.side, v.id);
 		for (const k of PRESET_IDS) this.store.reset(k, v.side);
 		for (const [k, val] of Object.entries(pr.values)) this.store.set(k, v.side, val);
@@ -503,6 +536,8 @@ export default class LucentGlassStudio extends Plugin {
 	}
 
 	afterImport(): void {
+		this.imageTurn.dark++;
+		this.imageTurn.light++;
 		this.session?.repaintNow();
 		this.themeCache = null;
 	}
@@ -594,40 +629,13 @@ export default class LucentGlassStudio extends Plugin {
 	}
 
 	private storeHost(): StoreHost {
-		const file = normalizePath(`${this.manifest.dir}/data.json`);
-		const adapter = this.app.vault.adapter;
-		// A copy of data.json next to it under a name of its own: date and time to the second, and a number when even
-		// that is taken (Codex 15.12, п. 3).
-		const copyAs = async (prefix: string) => {
-			const d = new Date();
-			const p = (n: number) => String(n).padStart(2, "0");
-			const at = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-			for (let n = 1; ; n++) {
-				const to = normalizePath(`${this.manifest.dir}/${prefix}-${at}${n > 1 ? `-${n}` : ""}.json`);
-				if (await adapter.exists(to)) continue;
-				await adapter.copy(file, to);
-				return;
-			}
-		};
-		return {
-			// Read the file ourselves: a broken file must be seen as broken, never taken for "no file" and overwritten.
-			loadData: async () => {
-				if (!(await adapter.exists(file))) return null;
-				const text = await adapter.read(file);
-				if (!text.trim()) return null;
-				return JSON.parse(text) as unknown;
-			},
-			saveData: (d) => this.saveData(d),
-			backupBroken: () => copyAs("data.broken"),
-			backupBeforeLoad: async () => {
-				if (await adapter.exists(file)) await copyAs("data.before-load");
-			},
-			stamp: async () => {
-				const st = await adapter.stat(file);
-				return st ? `${st.mtime}:${st.size}` : "none";
-			},
+		// The host lives in core/store-host.ts, where tests reach it (круг 2, Б7).
+		return makeStoreHost({
+			adapter: this.app.vault.adapter,
+			dir: this.manifest.dir ?? "",
+			normalizePath,
 			loadLocal: (key) => this.app.loadLocalStorage(key) as unknown,
 			saveLocal: (key, data) => this.app.saveLocalStorage(key, data),
-		};
+		});
 	}
 }

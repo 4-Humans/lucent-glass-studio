@@ -185,8 +185,37 @@ export class PlaceMarks {
 	private timer = 0;
 	private frame = 0;
 	private taken = new WeakSet<HTMLElement>();
+	/** The frame after a redraw of the rows and the timers that take a fading mark away: stopped when the settings close
+	 *  (DeepSeek 15.12 повторно, п. 12). */
+	private redrawFrame: { win: Window; id: number } | null = null;
+	private fading = new Set<{ win: Window; id: number; el: HTMLElement }>();
+	/** Listeners of a press that is still held: taken away by stop(). */
+	private ups = new Set<() => void>();
 
 	constructor(private holdMs: () => number) {}
+
+	/** The settings close (or the plugin goes): no mark, no timer, no frame is left. */
+	stop(): void {
+		// A press still held when the settings closed: its listeners on the page go too (DeepSeek 0.9.1, п. 13).
+		for (const off of [...this.ups]) off();
+		if (this.redrawFrame) this.redrawFrame.win.cancelAnimationFrame(this.redrawFrame.id);
+		this.redrawFrame = null;
+		for (const f of this.fading) {
+			f.win.clearTimeout(f.id);
+			f.el.remove();
+		}
+		this.fading.clear();
+		const win = this.row?.win;
+		if (win) {
+			win.clearTimeout(this.timer);
+			win.cancelAnimationFrame(this.frame);
+		}
+		this.timer = 0;
+		this.frame = 0;
+		this.row?.doc.querySelectorAll(".lgs-mark-layer").forEach((el) => el.remove());
+		this.row = null;
+		this.id = null;
+	}
 
 	/** Called from a row's render: listens on the row once (Obsidian draws a row again in the same element). */
 	attach(rowEl: HTMLElement, id: string): void {
@@ -204,13 +233,18 @@ export class PlaceMarks {
 			if (e.pointerType === "touch" && !rowEl.querySelector(".setting-item-control")?.contains(e.target as Node | null)) return;
 			this.show(rowEl, idOf());
 			const doc = rowEl.doc;
-			const up = () => {
+			const off = () => {
 				doc.removeEventListener("pointerup", up, true);
 				doc.removeEventListener("pointercancel", up, true);
+				this.ups.delete(off);
+			};
+			const up = () => {
+				off();
 				if (e.pointerType === "touch" || !rowEl.matches(":hover")) this.later(rowEl);
 			};
 			doc.addEventListener("pointerup", up, true);
 			doc.addEventListener("pointercancel", up, true);
+			this.ups.add(off);
 		});
 		rowEl.addEventListener("focusin", () => this.show(rowEl, idOf()));
 		rowEl.addEventListener("focusout", () => {
@@ -226,7 +260,10 @@ export class PlaceMarks {
 	redrawn(): void {
 		const row = this.row;
 		if (!row) return;
-		row.win.requestAnimationFrame(() => {
+		if (this.redrawFrame) this.redrawFrame.win.cancelAnimationFrame(this.redrawFrame.id);
+		this.redrawFrame = { win: row.win, id: 0 };
+		this.redrawFrame.id = row.win.requestAnimationFrame(() => {
+			this.redrawFrame = null;
 			if (this.row !== row) return;
 			if (!row.isConnected) {
 				// The row is a new element now: find it by its id.
@@ -261,9 +298,14 @@ export class PlaceMarks {
 	private clear(): void {
 		const doc = this.row?.doc;
 		this.row?.win.cancelAnimationFrame(this.frame);
-		doc?.querySelectorAll(".lgs-mark-layer").forEach((el) => {
+		doc?.querySelectorAll<HTMLElement>(".lgs-mark-layer").forEach((el) => {
 			el.addClass("lgs-mark-out");
-			el.win.setTimeout(() => el.remove(), 160);
+			const f = { win: el.win, id: 0, el };
+			f.id = el.win.setTimeout(() => {
+				this.fading.delete(f);
+				el.remove();
+			}, 160);
+			this.fading.add(f);
 		});
 		this.row = null;
 		this.id = null;

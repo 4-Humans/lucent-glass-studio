@@ -7,13 +7,14 @@
  * Each part of the theme is its own page (Obsidian's own way to go deeper, found by the settings search); rare
  * settings of a part sit on its inner pages so the first screen of a part stays short (owner 10.12 21:30, «делай»).
  */
-import { Platform, PluginSettingTab, setTooltip, type App, type Setting, type SettingDefinition, type SettingDefinitionItem, type SettingDefinitionPage } from "obsidian";
+import { Notice, Platform, PluginSettingTab, setTooltip, type App, type Setting, type SettingDefinition, type SettingDefinitionItem, type SettingDefinitionPage } from "obsidian";
 import { t, type TextKey } from "../i18n";
 import { SETTINGS, KIND_OWN, settingById, type ColorDef, type Sub } from "../core/registry";
 import { settingLive } from "../core/paint";
 import { VIEWS, ADVICE_VIEW, viewById, type ViewId } from "../core/views";
 import { PRESETS as SETS, layoutOf, presetAdvice, presetsOf } from "../core/presets";
 import { saveToFile, loadFromFile } from "./io";
+import { rewriteNotice } from "../core/store";
 import { accentRow, showBack, fieldColorsRow, fieldReadRow, fieldSampleRow, glassSampleRow, pickSampleRow, placesSampleRow, rowFor, sepSampleRow, textSampleRow, noteSampleRow, winColorsRow, winSampleRow, switchTryRow, hapticsTryRow, type AccentInfo, type RowHost } from "./rows";
 import { PRESETS, hsl2rgb, rgb2hex } from "../parts/accent-picker";
 import { MARKS, PlaceMarks } from "./place-mark";
@@ -71,26 +72,15 @@ export class LgsSettingTab extends PluginSettingTab {
 				this.about(),
 			];
 		}
-		const status = p.store.status;
 		const side = p.side;
 		return [
 			{
 				type: "group",
 				cls: "lgs-top",
 				items: [
-					// Only when the file is broken or newer: the row is left out, not hidden, so it can never show by mistake.
-					...(status === "broken" || status === "newer" || status === "unreadable"
-						? [
-								{
-									id: "status",
-									name: t(status === "broken" ? "tab.broken" : status === "newer" ? "tab.newer" : "tab.unreadable"),
-									searchable: false,
-									render: (s: Setting) => {
-										s.settingEl.addClass("lgs-warn");
-									},
-								},
-							]
-						: []),
+					// Only when there is something to say about the settings file: the rows are left out, not hidden, so they can
+					// never show by mistake.
+					...this.fileRows(),
 					{ id: "side", name: t(side === "dark" ? "tab.side.dark" : "tab.side.light"), searchable: false, render: (s) => s.settingEl.addClass("lgs-side") },
 				],
 			},
@@ -103,10 +93,14 @@ export class LgsSettingTab extends PluginSettingTab {
 					{
 						id: "io-save",
 						name: t("io.save.name"),
-						desc: t("io.save.desc"),
+						// A file of a newer version: what is here is not all of it, so it is not saved (круг 2, Б2 п. 5).
+						desc: p.store.canExport ? t("io.save.desc") : t("io.exportNewer"),
 						render: (s) => {
 							this.hint(s, "io.save.hint");
-							s.addButton((b) => b.setButtonText(t("io.save.button")).onClick(() => void saveToFile(this.app, p.store)));
+							s.addButton((b) => {
+								b.setButtonText(t("io.save.button")).onClick(() => void saveToFile(this.app, p.store));
+								if (!p.store.canExport) b.setDisabled(true);
+							});
 						},
 					},
 					{
@@ -201,6 +195,10 @@ export class LgsSettingTab extends PluginSettingTab {
 	}
 
 	hide(): void {
+		this.marks.stop();
+		this.plugin.endLiveIfOn();
+		// The line about a dropped load has been seen (круг 2, П5).
+		this.plugin.store.importLost = false;
 		void this.plugin.store.flush();
 	}
 
@@ -542,6 +540,62 @@ export class LgsSettingTab extends PluginSettingTab {
 	}
 
 	/** Hover hint for the row's name and description: computer only, and only when the person said yes (В2). */
+	/**
+	 * The lines about the settings file (plan v4, 2.8): checked, damaged with the name of its copy and the button that writes
+	 * the settings again, damaged without a copy, newer, not readable; a load that was dropped; changes not saved yet. They
+	 * change with every change of the file's state (Store.onStatus).
+	 */
+	private fileRows(): SettingDefinition[] {
+		const store = this.plugin.store;
+		const warn = (id: string, name: string): SettingDefinition => ({
+			id,
+			name,
+			searchable: false,
+			render: (s: Setting) => {
+				s.settingEl.addClass("lgs-warn");
+			},
+		});
+		const out: SettingDefinition[] = [];
+		const status = store.status;
+		if (status === "checking") out.push(warn("status", t("tab.checking")));
+		else if (status === "broken") {
+			out.push(warn("status", store.copyName !== null ? t("tab.broken", { name: store.copyName }) : t("tab.brokenNoCopy")));
+			if (store.canRewrite) {
+				out.push({
+					id: "rewrite",
+					name: t("tab.rewrite.name"),
+					desc: t("tab.rewrite.desc"),
+					searchable: false,
+					render: (s: Setting) => {
+						s.addButton((btn) =>
+							btn
+								.setButtonText(t("tab.rewrite.button"))
+								.setDestructive()
+								.onClick(() => void this.rewrite()),
+						);
+					},
+				});
+			}
+		} else if (status === "newer") out.push(warn("status", t("tab.newer")));
+		else if (status === "unreadable") out.push(warn("status", t("tab.unreadable")));
+		if (store.importLost) out.push(warn("import-lost", t("tab.importLost")));
+		// Changes not saved (круг 2, П5): over a damaged file, while the file cannot be written, after a failed write.
+		const line = store.unsavedLine;
+		if (line === "broken") out.push(warn("unsaved", t("tab.unsavedBroken")));
+		else if (line === "unsaved") out.push(warn("unsaved", t("tab.unsaved")));
+		else if (line === "writeFailed") out.push(warn("unsaved", t("tab.writeFailed")));
+		return out;
+	}
+
+	/** «Записать настройки заново»: only over the damaged file whose copy was made (plan v4, 2.5). */
+	private async rewrite(): Promise<void> {
+		const r = await this.plugin.store.rewriteBroken();
+		if (!this.plugin.alive) return;
+		const say = rewriteNotice(r);
+		if (say) new Notice(t(say));
+		this.update();
+	}
+
 	private hint(s: Setting, key: TextKey): void {
 		if (!Platform.isDesktop || !this.plugin.hintsOn) return;
 		setTooltip(s.infoEl, t(key), { placement: "top", classes: ["lgs-hint"] });

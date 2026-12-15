@@ -24,6 +24,8 @@ export interface PartContext {
 	accent?: { set(preset: string): void };
 	/** The plugin's current value of a setting (the part «Вибрация» reads its switches here, step 3). */
 	value?: (id: string) => Value;
+	/** The document of the previous opening of Obsidian's settings, while its window is open (windows.ts; круг 2, Б6). */
+	settingsBefore?: () => Document | null;
 }
 
 export const EASE_IN_MOTION = "cubic-bezier(.33,1,.68,1)"; // opening: fast start, soft stop
@@ -147,6 +149,13 @@ export abstract class Part extends Component {
 		}, ms);
 		s.t.add(id);
 		return id;
+	}
+
+	/** A timer of later() called off before it ran: it leaves the part's list too (Codex 0.9.1, п. 14). */
+	protected cancelLater(win: Window, id: number | undefined): void {
+		if (!id) return;
+		win.clearTimeout(id);
+		this.sched.get(win.document)?.t.delete(id);
 	}
 
 	/** The next frame of this window, for the work in it: never runs after the part left the window (0 when it already has). */

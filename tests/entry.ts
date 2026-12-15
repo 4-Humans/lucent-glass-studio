@@ -1,4 +1,5 @@
 export * from "../src/core/store";
+export { makeStoreHost } from "../src/core/store-host";
 export * from "../src/core/registry";
 export * from "../src/core/contract";
 export * from "../src/core/views";
@@ -36,8 +37,9 @@ export * from "../src/core/field";
 export { sectionName } from "../src/parts/settings-tab-title";
 export { promptKind, withoutMarks } from "../src/parts/marks";
 export { STRONG_CSS } from "../src/parts/strong";
-export { markedWindow } from "../src/parts/settings-window-clear";
-export { withFrameless, snapAt, snapBounds, fillsScreen, inStrip, dragTo, exactDip, corrected, isObsidianOpen } from "../src/parts/settings-window-clear";
+export { withFrameless, fillOf, snapAt, snapBounds, fillsScreen, inStrip, dragTo, exactDip, corrected, isObsidianOpen, SettingsWindowClear, CLOSE_CHECK_MS, CLAIM_MS } from "../src/parts/settings-window-clear";
+export { Windows } from "../src/core/windows";
+export { Platform } from "obsidian";
 export { PRESETS as SETS, PRESET_IDS, layoutOf, presetsOf, presetAdvice, presetById, matchPreset } from "../src/core/presets";
 export { MARKS, NO_MARK, gapBetween, clampBox } from "../src/settings/place-mark";
 export { readability, neededVeil, isPoor, inkOver, mixOklab, contrast as wcag, POOR, TARGET_TEXT, TARGET_LINK } from "../src/core/readable";

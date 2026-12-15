@@ -101,11 +101,18 @@ export class ThemeSettingsButton extends Part {
 				return;
 			}
 		};
+		// The later looks: taken away with the part (Codex 15.12 повторно, п. 15).
+		const soon = new Set<{ win: Window; raf: number; t: number }>();
 		const later = () => {
 			const win = tab.containerEl?.win ?? window;
 			place();
-			win.requestAnimationFrame(place);
-			win.setTimeout(place, 120);
+			const e = { win, raf: 0, t: 0 };
+			e.raf = win.requestAnimationFrame(place);
+			e.t = win.setTimeout(() => {
+				soon.delete(e);
+				place();
+			}, 120);
+			soon.add(e);
 		};
 		const unpatch = around(tab as unknown as { [k: string]: Fn }, {
 			display(next: Fn) {
@@ -150,6 +157,11 @@ export class ThemeSettingsButton extends Part {
 		later();
 		undo(() => {
 			stopped = true;
+			for (const e of soon) {
+				e.win.cancelAnimationFrame(e.raf);
+				e.win.clearTimeout(e.t);
+			}
+			soon.clear();
 			observer?.disconnect();
 			if (frame && tabEl) (tabEl.win ?? window).clearTimeout(frame);
 			unpatchOpen();

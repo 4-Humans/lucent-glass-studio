@@ -38,6 +38,10 @@ export class ThemeSwitchHint extends Part {
 
 		// The later marks of a call made just before the part went do nothing (DeepSeek 15.12, п. 11).
 		let live = true;
+		// The frame and the timer of each later look, and the fields this part gave its hint: all taken away with the part
+		// (Codex 15.12 повторно, п. 15; DeepSeek 15.12 повторно, п. 12).
+		const soon = new Set<{ win: Window; raf: number; t: number }>();
+		const hinted = new Set<Element>();
 		const tag = () => {
 			if (!live) return;
 			const d = activeDocument;
@@ -47,7 +51,12 @@ export class ThemeSwitchHint extends Part {
 			if (!pr || pr.classList.contains("lg-theme-switch")) return;
 			pr.classList.add("lg-theme-switch");
 			const i = asElement(pr.querySelector("input.prompt-input"));
-			if (i && !i.getAttribute("placeholder")) i.setAttribute("placeholder", t("theme.switch.hint"));
+			if (i && !i.getAttribute("placeholder")) {
+				i.setAttribute("placeholder", t("theme.switch.hint"));
+				// Fields of choosers already closed are let go (Codex 0.9.1, п. 14).
+				for (const old of hinted) if (!old.isConnected) hinted.delete(old);
+				hinted.add(i);
+			}
 		};
 		const unpatch = around(cmd as unknown as { [k: string]: Fn }, {
 			[key](next: Fn) {
@@ -57,14 +66,26 @@ export class ThemeSwitchHint extends Part {
 					// The chooser appears in this call or right after: mark now, on the next frame and once more.
 					const win = activeWindow;
 					tag();
-					win.requestAnimationFrame(tag);
-					win.setTimeout(tag, 120);
+					const e = { win, raf: 0, t: 0 };
+					e.raf = win.requestAnimationFrame(tag);
+					e.t = win.setTimeout(() => {
+						soon.delete(e);
+						tag();
+					}, 120);
+					soon.add(e);
 					return r;
 				};
 			},
 		});
 		undo(() => {
 			live = false;
+			for (const e of soon) {
+				e.win.cancelAnimationFrame(e.raf);
+				e.win.clearTimeout(e.t);
+			}
+			soon.clear();
+			for (const i of hinted) if (i.getAttribute("placeholder") === t("theme.switch.hint")) i.removeAttribute("placeholder");
+			hinted.clear();
 			unpatch();
 			for (const d of new Set([doc, activeDocument]))
 				for (const p of Array.from(d.querySelectorAll(".prompt.lg-theme-switch"))) p.classList.remove("lg-theme-switch");

@@ -26,6 +26,11 @@
 	color: var(--color-orange);
 	font-size: var(--font-ui-smaller);
 }
+/* Dark side: Obsidian's orange is 4.36-4.48:1 on a row with the highlight fill (#5f3239, autotest 15.12). 12% white
+   keeps the hue and gives 4.8-5.0:1 there, 7.2-7.9:1 on the plain dark settings. */
+.theme-dark .lgs-warnline {
+	color: color-mix(in srgb, var(--color-orange) 88%, white);
+}
 /* On the light side Obsidian's yellow and orange read at 1.6:1 and 2.2:1 (step 6 autotest). The same hue, darkened with
    black: dark amber ~6:1 and dark orange ~5.9:1 on the light settings (#e0dee3), at least 4.7:1 on a darker glass. The
    dark side keeps the bright ones (8:1 and 5.7:1). */

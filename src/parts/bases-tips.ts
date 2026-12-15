@@ -30,7 +30,7 @@ export class BasesTips extends Part {
 		const B = doc.body;
 		/* What a button had before we gave it a hint: given back as it was, not just taken away (DeepSeek 15.12, п. 13).
 		   Only while the attribute still holds what we put there: a later change of Obsidian's own stays. */
-		const before = new WeakMap<Element, { label: string | null; pos: string | null; ours: string }>();
+		const before = new WeakMap<Element, { label: string | null; ours: string; posOurs: boolean }>();
 		const put = (b: Element, name: string, v: string | null) => {
 			if (v === null) b.removeAttribute(name);
 			else b.setAttribute(name, v);
@@ -40,7 +40,8 @@ export class BasesTips extends Part {
 				const was = before.get(b);
 				if (was) {
 					if (b.getAttribute("aria-label") === was.ours) put(b, "aria-label", was.label);
-					if (b.getAttribute("data-tooltip-position") === "bottom") put(b, "data-tooltip-position", was.pos);
+					// Only the position this part put there goes; one Obsidian gave the button itself stays.
+					if (was.posOurs && b.getAttribute("data-tooltip-position") === "bottom") b.removeAttribute("data-tooltip-position");
 					before.delete(b);
 				}
 				b.removeAttribute(MARK);
@@ -54,10 +55,18 @@ export class BasesTips extends Part {
 			for (const b of Array.from(doc.querySelectorAll(BUTTONS))) {
 				const t = tipOf(b.querySelector(".text-button-label")?.textContent);
 				if (!t) continue;
-				if (!before.has(b)) before.set(b, { label: b.getAttribute("aria-label"), pos: b.getAttribute("data-tooltip-position"), ours: t });
-				else before.get(b)!.ours = t;
+				let was = before.get(b);
+				if (!was) before.set(b, (was = { label: b.getAttribute("aria-label"), ours: t, posOurs: false }));
+				else {
+					// Obsidian gave the button a label of its own since: that one is given back later (DeepSeek 15.12 повторно, п. 11).
+					if (b.getAttribute("aria-label") !== was.ours) was.label = b.getAttribute("aria-label");
+					was.ours = t;
+				}
 				if (b.getAttribute("aria-label") !== t) b.setAttribute("aria-label", t);
-				if (!b.hasAttribute("data-tooltip-position")) b.setAttribute("data-tooltip-position", "bottom");
+				if (!b.hasAttribute("data-tooltip-position")) {
+					b.setAttribute("data-tooltip-position", "bottom");
+					was.posOurs = true;
+				}
 				b.setAttribute(MARK, "1");
 			}
 		};

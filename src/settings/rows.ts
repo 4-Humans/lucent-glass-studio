@@ -246,15 +246,28 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 			backButton(s, differs, back);
 
 			let current = value;
+			// A preview is on <body> (the slider or the arrows moved it) and has not become a value yet.
+			let previewing = false;
 			const live = (v: number) => {
+				previewing = true;
 				p.setLive(def.id, v);
 				if (warnEl && def.warnAbove !== undefined) warnEl.toggleClass("lgs-gone", v <= def.warnAbove);
 			};
+			// Let go without a change: the slider, the number and the settings as they were (Codex 15.12 повторно, п. 11).
+			const endPreview = () => {
+				r.value = String(current);
+				field.value = fmt(current);
+				if (warnEl && def.warnAbove !== undefined) warnEl.toggleClass("lgs-gone", current <= def.warnAbove);
+				if (!previewing) return;
+				previewing = false;
+				p.endLive();
+			};
 			const commit = (v: number) => {
 				if (Math.abs(v - current) < 1e-9) {
-					field.value = fmt(current);
+					endPreview();
 					return;
 				}
+				previewing = false;
 				current = v;
 				p.setValue(def.id, v);
 				h.update();
@@ -266,12 +279,17 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 				live(v);
 			});
 			r.addEventListener("change", () => commit(Number(r.value)));
+			// Esc on the slider itself: the preview goes, and Esc closes the settings as Obsidian has it (DeepSeek 0.9.1, п. 8).
+			r.addEventListener("keydown", (e) => {
+				if (e.key === "Escape") endPreview();
+			});
 
 			const apply = () => {
 				const v = parseTyped(field.value, def);
 				field.removeClass("lgs-num-bad");
+				// Nothing readable typed: the number, the slider and a preview of the arrows go back (Codex 0.9.1, п. 13).
 				if (v === null) {
-					field.value = fmt(current);
+					endPreview();
 					return;
 				}
 				r.value = String(v);
@@ -292,8 +310,8 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 					// Esc gives the old number back and does not close the settings window.
 					e.preventDefault();
 					e.stopPropagation();
-					field.value = fmt(current);
 					field.removeClass("lgs-num-bad");
+					endPreview();
 					field.blur();
 				} else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
 					e.preventDefault();
@@ -306,6 +324,8 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 			});
 			field.addEventListener("blur", () => {
 				if (field.value !== fmt(current)) apply();
+				// The arrows moved the preview and the number came back by hand: nothing changes, the preview goes.
+				else if (previewing) endPreview();
 			});
 		},
 	};
@@ -611,7 +631,9 @@ function fieldImageRow(h: RowHost): SettingDefinition {
 			s.addButton((b) =>
 				b.setButtonText(t("field.image.pick")).onClick(() => {
 					new ImagePicker(p.app, (file) => {
-						void p.setFieldImage(file).then(() => h.update());
+						void p.setFieldImage(file).then((taken) => {
+							if (taken) h.update();
+						});
 					}).open();
 				}),
 			);

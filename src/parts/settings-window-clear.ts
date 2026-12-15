@@ -13,8 +13,14 @@
  * 8 px corners, its shadow) cannot be hidden in part, so the window opens without it (see onMain) and the theme draws the
  * shadow under the sheets and the opening and closing move. Minimising and maximising go without Windows' animation.
  *
- * How the window is found: its document title is set to a one-off mark for a moment and the window whose title is that
- * mark is taken (Electron follows the page title), then the title goes back.
+ * How the window is found (0.9.1, plan v4/v5, owner 15.12 «чужое окно никогда не должно стать прозрачным»): only through
+ * the window's own page — doc.defaultView.require('@electron/remote').getCurrentWindow() (stand 15.12, С1а: it gives that
+ * very window). No other window is ever looked at or changed. A window the part's window.open made frameless is Obsidian's
+ * own only when Obsidian takes it as its settings or notes window; one that Obsidian did not take gets its fill back.
+ *
+ * What the part keeps on the window's <html> (plan v4, case 1): the window's own fill (data-lgs-fill), the run that has
+ * the window now (data-lgs-owner) and the number of the close asked for last (data-lgs-closing). They outlive a run of the
+ * plugin, so the plugin turned off and on quickly gives the window its own fill back, once, and never a later run's.
  *
  * Owner 13.12 17:49–17:54: every window Obsidian opens besides the main one (a note, a canvas, a graph «в новом окне»)
  * is the same: no Windows frame, no fill, the edge of the tile is the edge of the window; dragged by the free part of
@@ -32,6 +38,11 @@ export const CLEAR_CLASS = "lg-pop-clear";
 export const LEAVING_CLASS = "lg-pop-leaving";
 /** Asked of Electron when Obsidian opens the settings window: no Windows frame (owner 13.12 03:18, card «Без рамки, своя тень»). */
 export const FRAMELESS = "transparent=yes";
+const SEE_THROUGH = "#00000000";
+/** How long after a close was asked for a window still open means the close did not happen (plan v4, 1.4). */
+export const CLOSE_CHECK_MS = 1500;
+/** How long a window our window.open made see-through waits to be taken by Obsidian before its fill goes back (plan v5, 3.B). */
+export const CLAIM_MS = 2000;
 
 type Fn = (...a: unknown[]) => unknown;
 
@@ -41,13 +52,39 @@ interface SettingInner {
 	modalEl?: HTMLElement;
 }
 
-/** Pure: the features string of window.open with our wish added (once). */
+/**
+ * Pure: the features string of window.open with our wish: no Windows frame (transparent=yes) and a see-through first fill.
+ * Every background= and backgroundColor= becomes #00000000, any transparent= becomes yes, case aside, repeats too (stand
+ * 15.12, С3: with background=#00000000 and transparent=yes the window shows no dark first frame; Obsidian's own
+ * background= wins over a backgroundColor= of ours).
+ */
 export function withFrameless(features: unknown): string {
-	let f = typeof features === "string" ? features.trim() : "";
-	// The window's own first fill: see-through too, or it shows as a dark box until the plugin reaches it (stand 13.12: 190 ms).
-	f = f.replace(/(^|,)(\s*)backgroundColor\s*=[^,]*/i, "$1$2backgroundColor=#00000000");
-	if (/(^|,)\s*transparent\s*=/.test(f)) return f;
-	return f ? `${f},${FRAMELESS}` : FRAMELESS;
+	const f = typeof features === "string" ? features.trim() : "";
+	let transparent = false;
+	const out = (f ? f.split(",") : []).map((p) => {
+		const m = /^(\s*)([^=\s]+)\s*=/.exec(p);
+		if (!m) return p;
+		const key = m[2].toLowerCase();
+		if (key === "background" || key === "backgroundcolor") return `${m[1]}${m[2]}=${SEE_THROUGH}`;
+		if (key === "transparent") {
+			transparent = true;
+			return `${m[1]}${m[2]}=yes`;
+		}
+		return p;
+	});
+	if (!transparent) out.push(FRAMELESS);
+	return out.join(",");
+}
+
+/** Pure: the fill Obsidian asks for in the features of its window.open (background=…, the last one; null when there is none). */
+export function fillOf(features: unknown): string | null {
+	if (typeof features !== "string") return null;
+	let fill: string | null = null;
+	for (const p of features.split(",")) {
+		const m = /^\s*background\s*=\s*(.*?)\s*$/i.exec(p);
+		if (m && m[1]) fill = m[1];
+	}
+	return fill;
 }
 
 /**
@@ -95,7 +132,6 @@ export const MAX_CLASS = "lg-pop-max";
 export function fillsScreen(w: number, h: number, sw: number, sh: number): boolean {
 	return w >= sw - 1 && h >= sh - 1;
 }
-const SEE_THROUGH = "#00000000";
 
 /** On the window's body while our own dragging works there: the theme drops Windows' drag strip, the cursor is ours. */
 export const OWN_DRAG_CLASS = "lg-own-drag";
@@ -146,17 +182,8 @@ export function dragTo(wx: number, wy: number, sx: number, sy: number, mx: numbe
 	return [Math.round(wx + mx - sx), Math.round(wy + my - sy)];
 }
 
-/** A frame of a page, as Electron names it: the same two numbers mean the same frame. */
-interface FrameLike {
-	processId?: number;
-	routingId?: number;
-}
-
 interface NativeWindow {
-	/** opener: the frame that opened this window (Electron 22+), mainFrame: the window's own page. */
-	webContents?: { opener?: FrameLike | null; mainFrame?: FrameLike };
 	id?: number;
-	getTitle(): string;
 	getBackgroundColor(): string;
 	setBackgroundColor(c: string): void;
 	setBackgroundMaterial?(m: string): void;
@@ -169,16 +196,13 @@ interface NativeWindow {
 	unmaximize(): void;
 }
 
-type Created = (e: unknown, w: NativeWindow) => void;
-
 interface RemoteLike {
 	getCurrentWindow?: () => NativeWindow;
-	BrowserWindow?: { getAllWindows?: () => NativeWindow[] };
+	BrowserWindow?: { getAllWindows?: () => unknown[] };
 	screen?: { getDisplayNearestPoint?(p: { x: number; y: number }): { scaleFactor?: number; workArea?: Area } };
-	app?: { on?(name: string, fn: Created): unknown; removeListener?(name: string, fn: Created): unknown };
 }
 
-/** Electron's remote module of the main window, if this build has one. */
+/** Electron's remote module of the main window, if this build has one (for the screen: its scale and work area). */
 function remoteModule(): RemoteLike | null {
 	if (!Platform.isDesktopApp) return null;
 	try {
@@ -193,205 +217,461 @@ function remoteModule(): RemoteLike | null {
 	}
 }
 
-/** Pure: the window whose title is the mark, among the windows' titles (index, or -1). */
-export function markedWindow(titles: readonly string[], mark: string): number {
-	return titles.indexOf(mark);
+/**
+ * The native window of this page window, asked of the page itself (plan v4, 3.3; v5, 3.D): its own require gives its own
+ * window (stand 15.12, С1а). No require, or the call fails: null, and the window is not touched.
+ */
+function nativeOf(win: Window | null | undefined): NativeWindow | null {
+	if (!win) return null;
+	try {
+		const req = (win as unknown as { require?: (m: string) => unknown }).require;
+		if (typeof req !== "function") return null;
+		const r = req("@electron/remote") as RemoteLike | undefined;
+		const w = r?.getCurrentWindow?.();
+		return w && typeof w.setBackgroundColor === "function" && typeof w.isDestroyed === "function" ? w : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The window's fill and Electron's own backdrop back, each on its own: a fill that cannot be set does not keep the backdrop
+ * (итоговая проверка 2, К4).
+ */
+function putBack(w: NativeWindow, fill: string, mat: boolean): void {
+	try {
+		if (w.isDestroyed()) return;
+	} catch {
+		return;
+	}
+	try {
+		w.setBackgroundColor(fill);
+	} catch {
+		// the fill cannot be set
+	}
+	// Electron's own backdrop: the one a window gets when nobody sets it (its first one cannot be read: plan v4, Р3).
+	if (!mat) return;
+	try {
+		w.setBackgroundMaterial?.("auto");
+	} catch {
+		// the window is already gone
+	}
+}
+
+/** Obsidian's own fill of a window when the one it had is not known (dark #101012, light #E2E3E8): by the window's theme. */
+function obsidianFill(doc: Document | null): string {
+	const body = doc?.body ?? mainDoc().body;
+	return body?.classList.contains("theme-light") ? "#E2E3E8" : "#101012";
+}
+
+/**
+ * The native window as the part changes it: every change is made only while `ours` holds — the window is alive, the
+ * document is still its own and the owner mark is this run's (plan v4, 3.5). Otherwise the change throws, and the callers
+ * stop as they do for a window that is gone.
+ */
+function guarded(w: NativeWindow, ours: () => boolean): NativeWindow {
+	const check = () => {
+		if (!ours()) throw new Error("Lucent Glass Studio: not our window now");
+	};
+	return {
+		id: w.id,
+		getBackgroundColor: () => w.getBackgroundColor(),
+		setBackgroundColor: (c) => {
+			check();
+			w.setBackgroundColor(c);
+		},
+		setBackgroundMaterial: w.setBackgroundMaterial
+			? (m) => {
+					check();
+					w.setBackgroundMaterial?.(m);
+				}
+			: undefined,
+		isDestroyed: () => w.isDestroyed(),
+		getPosition: () => w.getPosition(),
+		getSize: () => w.getSize(),
+		setBounds: (b) => {
+			check();
+			w.setBounds(b);
+		},
+		isMaximized: () => w.isMaximized(),
+		maximize: () => {
+			check();
+			w.maximize();
+		},
+		unmaximize: () => {
+			check();
+			w.unmaximize();
+		},
+	};
+}
+
+/** A window our window.open made frameless and see-through, kept by its page window until Obsidian takes it (plan v5, 3.A). */
+interface Claim {
+	/** Obsidian's own fill of it (background= of the features), null when the features had none. */
+	fill: string | null;
+	timer: number;
 }
 
 export class SettingsWindowClear extends Part {
 	readonly id = "settings-window-clear";
 	readonly where: Where = "desktop";
 
-	/** Set when a window was just asked to open without a frame: it is see-through from its first frame. */
-	/** Windows this part opened without a frame (only Obsidian's own settings or notes window, see onMain). */
-	private frameless = new WeakSet<Window>();
-	/** The fill a new window had before it was made see-through as soon as it was made (by window id): given back on
-	 *  unload (Codex 0.4.0, п. 6). */
-	private firstFill = new Map<number, string>();
-	/** Settings windows being closed by the settings themselves: their fill is not given back (stand 13.12: the window's
-	 *  last frame went solid dark, 7 times of 7, because the dark fill came back a moment before the window went). */
-	private closing = new WeakSet<Document>();
-	/** The native window each window this part opened got (Electron's window id), told by Electron as it was made: the
-	 *  window is found by it, not by its title or its place on the screen (Codex 15.12, п. 7). */
-	private nativeOf = new WeakMap<Window, number>();
+	/**
+	 * Windows our window.open made frameless and see-through, not yet reached by the part as Obsidian's own: kept here, not
+	 * on the window, from window.open on (plan v5, 3.A). Reached (onDoc), the claim goes and its fill goes onto the window's
+	 * document; never reached in time, the window gets its fill back (giveBackClaim).
+	 */
+	private claims = new Map<Window, Claim>();
+	/** This run of the part, and the turn of each window it reaches: «run:turn» is the owner mark of the window (plan v4, 1.3). */
+	private run = Math.random().toString(36).slice(2, 10);
+	private turn = 0;
+	/** The checks «the close did not happen» of each window (plan v4, 1.4), taken away with the window or the part. */
+	private checks = new Map<Document, Set<number>>();
+
+	/** A close of the window was asked for (beforeunload, the cross, setting.close()): a new number on it, and its own check. */
+	private markClosing(doc: Document, wait = CLOSE_CHECK_MS): void {
+		const n = `${this.run}.${++this.turn}`;
+		doc.documentElement.dataset.lgsClosing = n;
+		this.watchClosing(doc, n, wait);
+	}
+
+	/**
+	 * In `wait` ms: the window still open means the close with this number did not happen; its mark goes, and the window takes
+	 * presses again (lg-pop-leaving lets none through: Codex 0.9.1, п. 7). A later close has its own number and its own check.
+	 */
+	private watchClosing(doc: Document, n: string, wait = CLOSE_CHECK_MS): void {
+		let set = this.checks.get(doc);
+		if (!set) this.checks.set(doc, (set = new Set()));
+		const s = set;
+		const id = window.setTimeout(() => {
+			s.delete(id);
+			const win = doc.defaultView;
+			if (!win || win.closed || doc.documentElement.dataset.lgsClosing !== n) return;
+			delete doc.documentElement.dataset.lgsClosing;
+			doc.body.classList.remove(LEAVING_CLASS);
+		}, wait);
+		s.add(id);
+	}
+
+	private dropChecks(doc: Document): void {
+		const s = this.checks.get(doc);
+		this.checks.delete(doc);
+		if (s) for (const id of s) window.clearTimeout(id);
+	}
+
+	/**
+	 * Run now; for a window that is closing (data-lgs-closing), in 1,5 s and only if it is still open then: a close called
+	 * off while the plugin went must not leave the window see-through (Codex and DeepSeek 0.9.1, п. 7/6). Either way only
+	 * while no later run has the window (its owner mark is this run's or there is none).
+	 */
+	private unlessClosing(doc: Document, token: string, fn: () => void): void {
+		const el = doc.documentElement;
+		const free = () => {
+			const o = el.dataset.lgsOwner;
+			return o === undefined || o === token;
+		};
+		if (el.dataset.lgsClosing === undefined) {
+			if (free()) fn();
+			return;
+		}
+		const win = doc.defaultView;
+		// The main window's timer: it outlives this run on purpose, it is the give-back itself.
+		window.setTimeout(() => {
+			if (!win || win.closed || !free()) return;
+			fn();
+		}, CLOSE_CHECK_MS);
+	}
+
+	/**
+	 * The window's own fill and backdrop back, and the marks off — only by the run that has the window, once (the second call
+	 * finds no owner mark of its own and does nothing: plan v4, 1.3).
+	 */
+	private giveBack(doc: Document, w: NativeWindow, token: string): void {
+		const el = doc.documentElement;
+		if (el.dataset.lgsOwner !== token) return;
+		const fill = el.dataset.lgsFill;
+		const mat = el.dataset.lgsMat === "none";
+		delete el.dataset.lgsOwner;
+		delete el.dataset.lgsFill;
+		delete el.dataset.lgsMat;
+		delete el.dataset.lgsClosing;
+		putBack(w, fill || obsidianFill(doc), mat);
+	}
+
+	/**
+	 * A window our window.open made see-through that Obsidian did not take as its own (another plugin's window opened in the
+	 * very call of Obsidian, plan v5, 3.C): it gets its fill back through its own page — the one Obsidian asked for, or
+	 * Obsidian's own by the theme — and the class goes. Without require, or when the call fails, nothing can be given back:
+	 * the window keeps its see-through features until it closes (Р2). The window stays without a frame (Р1).
+	 */
+	private giveBackClaim(cw: Window): void {
+		const c = this.claims.get(cw);
+		if (!c) return;
+		this.claims.delete(cw);
+		window.clearTimeout(c.timer);
+		try {
+			if (cw.closed) return;
+			cw.document?.documentElement?.classList.remove(CLEAR_CLASS);
+		} catch {
+			return;
+		}
+		const w = nativeOf(cw);
+		if (!w) return;
+		try {
+			if (!w.isDestroyed()) w.setBackgroundColor(c.fill || obsidianFill(mainDoc()));
+		} catch {
+			// the window is already gone
+		}
+	}
+
+	/**
+	 * After Obsidian's own call that opened a window returned: the window our window.open made see-through in it must be the one
+	 * Obsidian uses (its settings window, its window of notes). Another one is not Obsidian's and gets its fill back at once;
+	 * when it cannot be told yet, the window has 2 s to be reached by the part (plan v5, 3.B; stand 15.12, С5: all four ways
+	 * tell it at once).
+	 */
+	private settle(cw: Window | null, used: () => unknown): void {
+		if (!cw) return;
+		const c = this.claims.get(cw);
+		if (!c) return;
+		let u: unknown;
+		try {
+			u = used();
+		} catch {
+			u = undefined;
+		}
+		// Only another live window of Obsidian's tells: the main window, a closed one or the window of the previous opening of
+		// the settings is a sheet not moved yet (an older Obsidian may move it later), so the window keeps its 2 s (plan v5,
+		// 3.B; DeepSeek, ревью кода 0.9.1, п. 2; круг 2, Б6).
+		if (u && u !== cw && !this.notAnswer(u)) {
+			this.giveBackClaim(cw);
+			return;
+		}
+		window.clearTimeout(c.timer);
+		c.timer = window.setTimeout(() => this.giveBackClaim(cw), CLAIM_MS);
+	}
+
+	/**
+	 * What Obsidian's call used is no answer yet: the main window, a closed window, the window of the previous opening of the
+	 * settings (told by its document, not by its class: the new window has the class too; круг 2, Б6), or something that
+	 * cannot be looked at.
+	 */
+	private notAnswer(u: unknown): boolean {
+		try {
+			const before = this.ctx.settingsBefore?.() ?? null;
+			if (before && (u as Window).document === before) return true;
+			return u === mainDoc().defaultView || (u as Window).closed === true;
+		} catch {
+			return true;
+		}
+	}
 
 	protected onDoc(doc: Document, undo: (fn: () => void) => void): void {
 		if (doc === mainDoc()) {
 			this.onMain(undo);
 			return;
 		}
-		const modal = doc.body.classList.contains("is-popout-modal");
-		if (!modal && !(doc.body.classList.contains(NOTES_WINDOW) && notesOn())) return;
-		// Opened without a frame by us a moment ago: the window has no fill of its own, so the theme's picture must go at once.
-		if ((doc.defaultView && this.frameless.has(doc.defaultView)) || doc.documentElement.classList.contains(CLEAR_CLASS)) {
-			doc.body.classList.add(CLEAR_CLASS);
-		}
-		// Taken away again whatever happens below (Codex and DeepSeek 15.12, п. 8: the class stayed when the window was
-		// not reached); a window that is closing keeps it to its last frame.
-		undo(() => {
-			if (this.closing.has(doc)) return;
-			doc.body.classList.remove(CLEAR_CLASS);
-			doc.documentElement.classList.remove(CLEAR_CLASS);
-		});
-		// A window that is closing keeps its see-through fill to the end (its last frame must not go dark).
-		const marks = doc.defaultView;
-		if (marks) {
-			const onLeave = () => this.closing.add(doc);
-			marks.addEventListener("beforeunload", onLeave);
-			undo(() => marks.removeEventListener("beforeunload", onLeave));
-		}
-		const pw = doc.defaultView;
-		if (pw) {
-			// Maximised: the theme drops the room for the shadow (stand 13.12: the 16 px strip looked dirty on a full screen).
-			const fit = () => doc.body.classList.toggle(MAX_CLASS, fillsScreen(pw.outerWidth, pw.outerHeight, pw.screen.availWidth, pw.screen.availHeight));
-			fit();
-			pw.addEventListener("resize", fit);
-			undo(() => {
-				pw.removeEventListener("resize", fit);
-				doc.body.classList.remove(MAX_CLASS);
-			});
-		}
-		// The window's own cross closes it at once; with no Windows frame there is no Windows move either, so it goes
-		// through the settings' close, which plays the theme's closing move first (see onMain).
-		const setting = (this.ctx.app as unknown as { setting?: SettingInner }).setting;
-		// A window of notes: the cross waits for the theme's closing move, then is pressed again and let through.
-		let passing = false;
-		this.listen(doc, undo, "click", (e) => {
-			const t = e.target as Element | null;
-			const cross = t && typeof t.closest === "function" ? t.closest(".titlebar .mod-close") : null;
-			if (!cross || passing) return;
-			if (!doc.body.classList.contains(CLEAR_CLASS) || lessMotion(doc)) return;
-			if (modal) {
-				if (typeof setting?.close !== "function") return;
-				e.preventDefault();
-				e.stopPropagation();
-				setting.close();
-				return;
-			}
-			if (doc.body.classList.contains(LEAVING_CLASS)) return;
-			e.preventDefault();
-			e.stopPropagation();
-			this.closing.add(doc);
-			doc.body.classList.add(LEAVING_CLASS);
-			// The main window's timer: a closing window may never run its own. Taken away with the part: the plugin turned
-			// off meanwhile presses nothing (Codex 15.12, п. 9); the window then closes by its cross as Obsidian has it.
-			const press = window.setTimeout(() => {
-				pressTimers.delete(press);
-				passing = true;
-				try {
-					(cross as HTMLElement).click();
-				} finally {
-					passing = false;
-				}
-			}, foldTimes(doc).out);
-			pressTimers.add(press);
-		});
-		const pressTimers = new Set<number>();
-		undo(() => {
-			for (const id of pressTimers) window.clearTimeout(id);
-			pressTimers.clear();
-			doc.body.classList.remove(LEAVING_CLASS);
-		});
-		const remote = remoteModule();
-		const all = remote?.BrowserWindow?.getAllWindows;
-		if (!all) return;
+		const body = doc.body;
+		const el = doc.documentElement;
+		const modal = body.classList.contains("is-popout-modal");
+		if (!modal && !(body.classList.contains(NOTES_WINDOW) && notesOn())) return;
 		const win = doc.defaultView;
 		if (!win) return;
-		let stopped = false;
-		let found: NativeWindow | null = null;
-		let oldFill = "";
-		let oldMaterial = false;
-		let oldTitle = doc.title;
-		const mark = `lgs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-		const giveTitle = () => {
-			if (doc.title === mark) doc.title = oldTitle;
-		};
-		let stopDrag: (() => void) | null = null;
-		const startDrag = (w: NativeWindow) => {
-			stopDrag = this.ownDrag(doc, win, w, remote, modal ? settingsStrip(doc) : tabStrip(doc));
-		};
-		let tries = 0;
-		let timer = 0;
-		const look = () => {
-			timer = 0;
-			if (stopped) return;
-			let list: NativeWindow[] = [];
+		// Reached as Obsidian's own settings or notes window (windows.ts takes only those): a claim of our window.open is
+		// confirmed here (plan v5, 3.B), and its fill goes from memory onto this, the window's final document (3.A).
+		const claim = this.claims.get(win);
+		if (claim) {
+			this.claims.delete(win);
+			window.clearTimeout(claim.timer);
+		}
+		const token = `${this.run}:${++this.turn}`;
+		let native: NativeWindow | null = null;
+		const alive = (): boolean => {
 			try {
-				list = all();
+				return !!native && !native.isDestroyed() && doc.defaultView?.document === doc;
 			} catch {
-				list = [];
+				return false;
 			}
-			const i = markedWindow(
-				list.map((w) => {
-					try {
-						return w.getTitle();
-					} catch {
-						return "";
-					}
-				}),
-				mark,
-			);
-			// Obsidian names a window after its view as soon as the view is there (a graph: «Граф») and the mark is gone (stand
-			// 13.12: the graph's window was not found 3 times of 3): the window is also found by its place and size on the screen.
-			// The window Electron told of when this part opened it: found by its id first.
-			const id = this.nativeOf.get(win);
-			const byId = id === undefined ? -1 : list.findIndex((w) => w.id === id);
-			const at = byId >= 0 ? byId : i < 0 ? sameBounds(list, win) : i;
-			if (at < 0) {
-				if (doc.title !== mark) {
-					oldTitle = doc.title;
-					doc.title = mark;
+		};
+		// Rule 3.5 of plan v4: a change only while the window is alive, its document is this one and the owner mark is ours.
+		const ours = (): boolean => alive() && el.dataset.lgsOwner === token;
+		let taken: NativeWindow | null = null;
+		// The window before this run touched it (итоговая проверка, И10–И11): an earlier run that still has it, and its look.
+		// When this run does not take the window, the look is put back as it was for that run; with nobody, all of ours goes.
+		const before = el.dataset.lgsOwner;
+		const had = { max: body.classList.contains(MAX_CLASS), body: body.classList.contains(CLEAR_CLASS), root: el.classList.contains(CLEAR_CLASS) };
+		// What this run sets before the window is taken: taken off at once when it is not taken, and never again by `undo`
+		// (the window may still be an earlier run's then).
+		let failed = false;
+		const early: Array<() => void> = [];
+		const keep = (fn: () => void) => {
+			early.push(fn);
+			undo(() => {
+				if (!failed) fn();
+			});
+		};
+		const fail = () => {
+			failed = true;
+			for (const fn of early.splice(0).reverse()) {
+				try {
+					fn();
+				} catch {
+					// the window is already gone
 				}
-				if (++tries < 20) timer = win.setTimeout(look, 50);
-				else giveTitle();
+			}
+			if (before === undefined) {
+				// Not reachable or not taken: the window is not made see-through, so the page does not draw itself as if it were;
+				// its maximised look is as it was (итоговая проверка 2, К2).
+				body.classList.remove(CLEAR_CLASS);
+				el.classList.remove(CLEAR_CLASS);
+				body.classList.toggle(MAX_CLASS, had.max);
 				return;
 			}
-			giveTitle();
-			const w = list[at];
-			if (!w) return;
-			try {
-				const was = w.id !== undefined ? this.firstFill.get(w.id) : undefined;
-				if (w.id !== undefined) this.firstFill.delete(w.id);
-				oldFill = was ?? w.getBackgroundColor();
-				if (oldFill === SEE_THROUGH) oldFill = "";
-				// Windows 11 puts its own dark backdrop (#202020 on the stand) under a see-through fill of a fresh window;
-				// material "none" takes it away (stand 13.12: without it the gap between the sheets stays dark grey).
-				if (w.setBackgroundMaterial) {
-					w.setBackgroundMaterial("none");
-					oldMaterial = true;
-				}
-				w.setBackgroundColor(SEE_THROUGH);
-				found = w;
-				doc.body.classList.add(CLEAR_CLASS);
-				startDrag(w);
-			} catch {
-				found = null;
-			}
+			body.classList.toggle(MAX_CLASS, had.max);
+			body.classList.toggle(CLEAR_CLASS, had.body);
+			el.classList.toggle(CLEAR_CLASS, had.root);
 		};
-		doc.title = mark;
-		timer = win.setTimeout(look, 0);
+		// Taken away last (undo runs backwards): the window's look and its fill, at once or, for a closing window, in 1,5 s.
 		undo(() => {
-			stopped = true;
-			if (timer) win.clearTimeout(timer);
+			if (failed) return;
+			this.unlessClosing(doc, token, () => {
+				body.classList.remove(CLEAR_CLASS);
+				el.classList.remove(CLEAR_CLASS);
+				if (taken) this.giveBack(doc, taken, token);
+			});
+		});
+		// Anything failing before the window is taken puts the look back as it was, and goes on up (итоговая проверка 2, К3).
+		try {
+			// Opened without a frame by us a moment ago: the window has no fill of its own, so the theme's picture must go at once.
+			if (claim || el.classList.contains(CLEAR_CLASS)) body.classList.add(CLEAR_CLASS);
+			// A close asked for by an earlier run (the plugin turned off and on meanwhile): this run checks it too (plan v4, 1.4).
+			const asked = el.dataset.lgsClosing;
+			if (asked !== undefined) this.watchClosing(doc, asked);
+			keep(() => this.dropChecks(doc));
+			const onLeave = () => this.markClosing(doc);
+			win.addEventListener("beforeunload", onLeave);
+			keep(() => win.removeEventListener("beforeunload", onLeave));
+			// Maximised: the theme drops the room for the shadow (stand 13.12: the 16 px strip looked dirty on a full screen).
+			const fit = () => body.classList.toggle(MAX_CLASS, fillsScreen(win.outerWidth, win.outerHeight, win.screen.availWidth, win.screen.availHeight));
+			fit();
+			win.addEventListener("resize", fit);
+			keep(() => {
+				win.removeEventListener("resize", fit);
+				body.classList.remove(MAX_CLASS);
+			});
+			// The window's own cross closes it at once; with no Windows frame there is no Windows move either, so it goes
+			// through the settings' close, which plays the theme's closing move first (see onMain).
+			const setting = (this.ctx.app as unknown as { setting?: SettingInner }).setting;
+			// A window of notes: the cross waits for the theme's closing move, then is pressed again and let through.
+			let passing = false;
+			const pressTimers = new Set<number>();
+			this.listen(doc, keep, "click", (e) => {
+				const t = e.target as Element | null;
+				const cross = t && typeof t.closest === "function" ? t.closest(".titlebar .mod-close") : null;
+				if (!cross || passing) return;
+				if (!body.classList.contains(CLEAR_CLASS) || lessMotion(doc)) return;
+				if (modal) {
+					if (typeof setting?.close !== "function") return;
+					e.preventDefault();
+					e.stopPropagation();
+					setting.close();
+					return;
+				}
+				if (body.classList.contains(LEAVING_CLASS)) return;
+				e.preventDefault();
+				e.stopPropagation();
+				// The window counts as closing only when the cross is pressed again below: the plugin turned off during the closing
+				// move leaves an open window, which gets its fill back (Codex 15.12 повторно, п. 5).
+				body.classList.add(LEAVING_CLASS);
+				// The main window's timer: a closing window may never run its own. Taken away with the part: the plugin turned
+				// off meanwhile presses nothing (Codex 15.12, п. 9); the window then closes by its cross as Obsidian has it.
+				const press = window.setTimeout(() => {
+					pressTimers.delete(press);
+					// A close of its own number, checked in 1,5 s: called off before the window was asked to close at all (no
+					// beforeunload) is caught too.
+					this.markClosing(doc);
+					passing = true;
+					try {
+						(cross as HTMLElement).click();
+					} finally {
+						passing = false;
+					}
+				}, foldTimes(doc).out);
+				pressTimers.add(press);
+			});
+			keep(() => {
+				for (const id of pressTimers) window.clearTimeout(id);
+				pressTimers.clear();
+				body.classList.remove(LEAVING_CLASS);
+			});
+		} catch (e) {
+			// Opened see-through by our window.open and no longer counted as a claim: its fill goes back here (итоговая
+			// проверка 3, К3а).
+			if (claim && before === undefined) {
+				const n = nativeOf(win);
+				if (n) putBack(n, claim.fill || obsidianFill(doc), false);
+			}
+			fail();
+			throw e;
+		}
+		// The native window, from the window's own page only (plan v4, 3.3; v5, 3.D: a window open before the plugin too).
+		native = nativeOf(win);
+		if (!native || !alive()) {
+			fail();
+			return;
+		}
+		const w = native;
+		// Plan v5, 1.B: the taking is one deal — the window's own fill kept, the native changes, our dragging, and only then
+		// the window is this run's (owner mark). Anything failing on the way puts the fill kept back, and an earlier run that
+		// still has the window keeps it, with its give-back.
+		const known = el.dataset.lgsFill;
+		let fill: string;
+		if (claim) fill = claim.fill ?? "";
+		else if (known !== undefined) fill = known;
+		else {
+			// Open before the plugin and never changed by it: what Electron tells is its fill. Its alpha cannot be told
+			// (stand 15.12, С2): a window made see-through by someone else would come back solid (plan v5, 1.A, Р5).
+			try {
+				fill = w.getBackgroundColor();
+			} catch {
+				// Its fill cannot be told: the window is not taken, so it never gets a fill it did not have (Codex, ревью
+				// кода 0.9.1, п. 11).
+				fail();
+				return;
+			}
+		}
+		const wrote = known === undefined;
+		if (wrote) el.dataset.lgsFill = fill;
+		let matSet = false;
+		let stopDrag: (() => void) | null = null;
+		try {
+			// Windows 11 puts its own dark backdrop (#202020 on the stand) under a see-through fill of a fresh window;
+			// material "none" takes it away (stand 13.12: without it the gap between the sheets stays dark grey).
+			if (w.setBackgroundMaterial) {
+				w.setBackgroundMaterial("none");
+				matSet = true;
+			}
+			w.setBackgroundColor(SEE_THROUGH);
+			stopDrag = this.ownDrag(doc, win, guarded(w, ours), remoteModule(), modal ? settingsStrip(doc) : tabStrip(doc));
+			body.classList.add(CLEAR_CLASS);
+			if (matSet) el.dataset.lgsMat = "none";
+			el.dataset.lgsOwner = token;
+			taken = w;
+		} catch {
 			stopDrag?.();
 			stopDrag = null;
-			giveTitle();
-			const w = found;
-			found = null;
-			if (this.closing.has(doc)) return;
-			doc.body.classList.remove(CLEAR_CLASS);
-			// The mark window.open puts on <html> for the first frame goes too (Codex 14.12, п. 13).
-			doc.documentElement.classList.remove(CLEAR_CLASS);
-			if (!w) return;
-			try {
-				if (w.isDestroyed()) return;
-				// Obsidian's own fill of a new window when the one from before is not known (dark #101012, light #E2E3E8).
-				w.setBackgroundColor(oldFill || (doc.body.classList.contains("theme-light") ? "#E2E3E8" : "#101012"));
-				// Electron's own backdrop of a window, the one it had before (Codex 15.12, п. 8).
-				if (oldMaterial) w.setBackgroundMaterial?.("auto");
-			} catch {
-				// the window is already gone
-			}
+			// An earlier run still has the window: it was see-through before this try and stays so, with its look, until that
+			// run gives the fill back, once (plan v4, 1.3; Codex, ревью кода 0.9.1, п. 5; круг 2, DeepSeek 3). Nobody had it:
+			// this run puts back what it changed, the look too.
+			fail();
+			if (before === undefined) putBack(w, fill || obsidianFill(doc), matSet);
+			// The fill mark this run wrote goes, whoever has the window: there was none before (итоговая проверка 2, Д2).
+			if (wrote) delete el.dataset.lgsFill;
+			return;
+		}
+		undo(() => {
+			stopDrag?.();
+			stopDrag = null;
 		});
 	}
 
@@ -433,7 +713,7 @@ export class SettingsWindowClear extends Part {
 		} catch {
 			wasMax = false;
 		}
-		let drag: { wx: number; wy: number; sx: number; sy: number; id: number; k: number } | null = null;
+		let drag: { wx: number; wy: number; sx: number; sy: number; id: number; k: number; el: Element | null } | null = null;
 		// Set while the window sits in a half of the screen: `size` still holds its size from before.
 		let halved = false;
 		// Where the window was before the drag that snapped it to the top: the double press brings it back there (stand
@@ -454,39 +734,107 @@ export class SettingsWindowClear extends Part {
 		let frame = 0;
 		// The second placing after a restore (onDouble), taken away with the part (Codex 15.12, п. 9).
 		let again = 0;
+		const stopAgain = () => {
+			try {
+				if (again) win.clearTimeout(again);
+			} catch {
+				// the window is already gone
+			}
+			again = 0;
+		};
 		let mx = 0;
 		let my = 0;
-		const place = () => {
-			frame = 0;
-			if (!drag || w.isDestroyed()) return;
-			// A press without a move (the first press of a double one) leaves the window where it is: before, it was put
-			// on the 4 px grid here, and the double press then brought it back there (stand 13.12: 318,106 → 320,108).
-			if (mx === drag.sx && my === drag.sy) return;
-			const [tx, ty] = dragTo(drag.wx, drag.wy, drag.sx, drag.sy, mx, my);
-			const k = drag.k;
-			const x = exactDip(tx, k);
-			const y = exactDip(ty, k);
-			const [width, height] = size;
+		/**
+		 * The end of a dragging, once (круг 2, П4): each step on its own, so one failing does not keep the others: the
+		 * dragging off, the frame, the pointer capture, the hot look; with `snap`, the snap or the maximising at the place
+		 * where it ended (as before). Without `snap` (cancel, lost capture, the window left, a failure) nothing more moves.
+		 */
+		const endDrag = (snap: boolean) => {
+			const d = drag;
+			if (!d) return;
+			drag = null;
 			try {
+				if (frame) win.cancelAnimationFrame(frame);
+			} catch {
+				// no frame to take
+			}
+			frame = 0;
+			try {
+				if (d.el?.hasPointerCapture?.(d.id) !== false) d.el?.releasePointerCapture?.(d.id);
+			} catch {
+				// the capture is already gone
+			}
+			body.classList.remove(DRAG_HOT_CLASS);
+			if (!snap) return;
+			const a = workArea(mx, my);
+			const to = a ? snapAt(mx, my, a) : null;
+			if (!a || !to) return;
+			try {
+				if (to === "max") {
+					before = start;
+					w.maximize();
+					return;
+				}
+				const b = snapBounds(to, a);
+				placedAt = Date.now();
+				w.setBounds({ x: exactDip(b.x, d.k), y: exactDip(b.y, d.k), width: exactDip(b.width, d.k), height: exactDip(b.height, d.k) });
+				halved = true;
+			} catch {
+				// the window is gone
+			}
+		};
+		/** The window under the mouse; false when it could not be placed (the dragging is ended then, without a snap). */
+		const place = (): boolean => {
+			frame = 0;
+			try {
+				if (!drag) return false;
+				// The window went away under the dragging: it ends here, its capture let go (итоговая проверка, И8).
+				if (w.isDestroyed()) {
+					endDrag(false);
+					return false;
+				}
+				// A press without a move (the first press of a double one) leaves the window where it is: before, it was put
+				// on the 4 px grid here, and the double press then brought it back there (stand 13.12: 318,106 → 320,108).
+				if (mx === drag.sx && my === drag.sy) return true;
+				const [tx, ty] = dragTo(drag.wx, drag.wy, drag.sx, drag.sy, mx, my);
+				const k = drag.k;
+				const x = exactDip(tx, k);
+				const y = exactDip(ty, k);
+				const [width, height] = size;
 				if (width && height) {
 					placedAt = Date.now();
 					w.setBounds({ x, y, width, height });
 				}
+				return true;
 			} catch {
-				drag = null;
+				endDrag(false);
+				return false;
 			}
 		};
 		const onMove = (e: PointerEvent) => {
 			if (drag) {
+				if (e.pointerId !== drag.id) return;
+				// The main button let go where no pointerup came (outside the window): the dragging is over (круг 2, П4).
+				if ((e.buttons & 1) === 0) {
+					endDrag(false);
+					return;
+				}
 				mx = e.screenX;
 				my = e.screenY;
-				if (!frame) frame = win.requestAnimationFrame(place);
+				try {
+					if (!frame) frame = win.requestAnimationFrame(place);
+				} catch {
+					endDrag(false);
+				}
 				return;
 			}
 			body.classList.toggle(DRAG_HOT_CLASS, free(e));
 		};
 		const onDown = (e: PointerEvent) => {
-			if (e.button !== 0 || !free(e)) return;
+			// A second pointer while dragging takes nothing over (круг 2, П4).
+			if (drag || e.button !== 0 || !free(e)) return;
+			// A new dragging: the second placing of a restore no longer puts the window back (итоговая проверка, И9).
+			stopAgain();
 			let p: number[] = [];
 			try {
 				p = w.getPosition();
@@ -512,10 +860,10 @@ export class SettingsWindowClear extends Part {
 				}
 			}
 			start = boundsOf(w);
-			drag = { wx: sx0, wy, sx: e.screenX, sy: e.screenY, id: e.pointerId, k };
+			const t = e.target as Element | null;
+			drag = { wx: sx0, wy, sx: e.screenX, sy: e.screenY, id: e.pointerId, k, el: t && typeof t.setPointerCapture === "function" ? t : null };
 			mx = e.screenX;
 			my = e.screenY;
-			const t = e.target as Element | null;
 			try {
 				t?.setPointerCapture?.(e.pointerId);
 			} catch {
@@ -523,38 +871,30 @@ export class SettingsWindowClear extends Part {
 			}
 			e.preventDefault();
 		};
+		// Let go: the last move placed, then the snap (Codex 0.9.1 повторно, п. 12: a failed last move ends without one).
 		const onUp = (e: PointerEvent) => {
 			if (!drag || e.pointerId !== drag.id) return;
-			if (frame) {
-				win.cancelAnimationFrame(frame);
-				frame = 0;
+			try {
+				if (frame) win.cancelAnimationFrame(frame);
+			} catch {
+				// no frame to take
 			}
+			frame = 0;
 			mx = e.screenX;
 			my = e.screenY;
-			place();
-			const k = drag.k;
-			drag = null;
-			const a = workArea(mx, my);
-			const to = a ? snapAt(mx, my, a) : null;
-			if (!a || !to) return;
-			try {
-				if (to === "max") {
-					before = start;
-					w.maximize();
-					return;
-				}
-				const b = snapBounds(to, a);
-				placedAt = Date.now();
-				w.setBounds({ x: exactDip(b.x, k), y: exactDip(b.y, k), width: exactDip(b.width, k), height: exactDip(b.height, k) });
-				halved = true;
-			} catch {
-				// the window is gone
-			}
+			if (place()) endDrag(true);
 		};
+		// Ended without a snap (круг 2, П4): a cancelled pointer, a capture lost, the window left.
+		const onCancel = (e: PointerEvent) => {
+			if (drag && e.pointerId === drag.id) endDrag(false);
+		};
+		const onBlur = () => endDrag(false);
 		const onDouble = (e: MouseEvent) => {
 			if (!strip(e)) return;
 			try {
 				if (w.isMaximized()) {
+					// A restore's second placing still waiting is not for this one (итоговая проверка 2, Д3).
+					stopAgain();
 					w.unmaximize();
 					const b = before;
 					before = null;
@@ -563,15 +903,20 @@ export class SettingsWindowClear extends Part {
 						placeExact(w, b);
 						// Windows ends its restore after us (stand 13.12: 910×710 instead of 907×707, or 2 px aside): once it
 						// is done, the place and size from before are put again.
-						if (again) win.clearTimeout(again);
+						stopAgain();
 						again = win.setTimeout(() => {
 							again = 0;
-							if (w.isDestroyed() || w.isMaximized()) return;
-							placedAt = Date.now();
-							placeExact(w, b);
+							try {
+								if (w.isDestroyed() || w.isMaximized()) return;
+								placedAt = Date.now();
+								placeExact(w, b);
+							} catch {
+								// the window is gone
+							}
 						}, 350);
 					}
 				} else {
+					stopAgain();
 					// Its place and size now: the double press back brings exactly these (Windows' own restore was 2 px off).
 					before = boundsOf(w);
 					w.maximize();
@@ -621,35 +966,60 @@ export class SettingsWindowClear extends Part {
 		};
 		const onLeave = () => body.classList.remove(DRAG_HOT_CLASS);
 		const opts = { capture: true };
-		doc.addEventListener("pointermove", onMove, opts);
-		doc.addEventListener("pointerdown", onDown, opts);
-		doc.addEventListener("pointerup", onUp, opts);
-		doc.addEventListener("pointercancel", onUp, opts);
-		doc.addEventListener("dblclick", onDouble, opts);
-		doc.documentElement.addEventListener("mouseleave", onLeave);
-		win.addEventListener("resize", onResize);
-		body.classList.add(OWN_DRAG_CLASS);
-		return () => {
-			doc.removeEventListener("pointermove", onMove, opts);
-			doc.removeEventListener("pointerdown", onDown, opts);
-			doc.removeEventListener("pointerup", onUp, opts);
-			doc.removeEventListener("pointercancel", onUp, opts);
-			doc.removeEventListener("dblclick", onDouble, opts);
-			doc.documentElement.removeEventListener("mouseleave", onLeave);
-			win.removeEventListener("resize", onResize);
-			if (frame) win.cancelAnimationFrame(frame);
-			if (again) win.clearTimeout(again);
+		// Each listener's taking-away is kept the moment it is set (круг 2, П4): a failure half way takes off what was set and
+		// goes on up, so the window is not taken with half of our dragging.
+		const offs: Array<() => void> = [];
+		const stop = () => {
+			for (const off of offs.splice(0).reverse()) {
+				try {
+					off();
+				} catch {
+					// the window is already gone
+				}
+			}
+			endDrag(false);
+			try {
+				if (frame) win.cancelAnimationFrame(frame);
+				if (again) win.clearTimeout(again);
+			} catch {
+				// the window is already gone
+			}
+			frame = 0;
+			again = 0;
 			drag = null;
 			body.classList.remove(OWN_DRAG_CLASS, DRAG_HOT_CLASS);
 		};
+		const on = (t: EventTarget, type: string, fn: (e: PointerEvent & MouseEvent) => void, o?: AddEventListenerOptions) => {
+			const f = fn as EventListener;
+			t.addEventListener(type, f, o);
+			offs.push(() => t.removeEventListener(type, f, o));
+		};
+		try {
+			on(doc, "pointermove", onMove, opts);
+			on(doc, "pointerdown", onDown, opts);
+			on(doc, "pointerup", onUp, opts);
+			on(doc, "pointercancel", onCancel, opts);
+			on(doc, "lostpointercapture", onCancel, opts);
+			on(doc, "dblclick", onDouble, opts);
+			on(doc.documentElement, "mouseleave", onLeave);
+			on(win, "blur", onBlur);
+			on(win, "resize", onResize);
+			body.classList.add(OWN_DRAG_CLASS);
+		} catch (e) {
+			stop();
+			throw e;
+		}
+		return stop;
 	}
 
 	/**
-	 * In the main window: when Obsidian opens its settings window (Modal.open of app.setting, internal, checked before use),
-	 * the window.open Obsidian calls inside that very call gets "transparent=yes": Windows then draws no frame — no grey line across the
-	 * gap between the sheets, no corners of its own, no shadow (the theme draws its own under the sheets). Closing
-	 * (Modal.close: the cross, Esc) waits for the theme's closing move (--lg-fold-out) first. If Obsidian ever opens the
-	 * window another way, it simply keeps its frame.
+	 * In the main window: when Obsidian opens its settings window (Modal.open of app.setting, internal, checked before use)
+	 * or a window of notes, the window.open Obsidian calls inside that very call gets no Windows frame and a see-through
+	 * first fill (withFrameless): no grey line across the gap between the sheets, no corners of its own, no shadow (the
+	 * theme draws its own under the sheets), no dark first frame (stand 15.12, С3). The fill Obsidian asked for is kept in
+	 * memory (plan v5, 3.A). When the call returns, the window must be the one Obsidian uses; another one gets its fill back
+	 * (settle). Closing (Modal.close: the cross, Esc) waits for the theme's closing move (--lg-fold-out) first. If Obsidian
+	 * ever opens the window another way, it simply keeps its frame.
 	 */
 	private onMain(undo: (fn: () => void) => void): void {
 		const remote = remoteModule();
@@ -662,90 +1032,42 @@ export class SettingsWindowClear extends Part {
 		let opening = 0;
 		// One window per call of Obsidian: a second window.open inside the same call is left as it is.
 		let claimed = false;
-		const during = (fn: () => unknown): unknown => {
-			if (opening++ === 0) claimed = false;
+		// The window our window.open made see-through in the call running now.
+		let callWin: Window | null = null;
+		// eslint-disable-next-line @typescript-eslint/no-this-alias -- the wrappers below run with Obsidian's own this
+		const part = this;
+		/* The outermost call settles its window when it returns (openPopoutLeaf and moveLeafToPopout call openPopout inside:
+		   stand 15.12, С5); `used` tells which window Obsidian took. */
+		const during = (fn: () => unknown, used: (ret: unknown) => unknown): unknown => {
+			const outer = opening++ === 0;
+			if (outer) {
+				claimed = false;
+				callWin = null;
+			}
+			let ret: unknown;
 			try {
-				return fn();
+				ret = fn();
 			} finally {
 				opening--;
+				if (outer) {
+					const cw = callWin;
+					callWin = null;
+					part.settle(cw, () => used(ret));
+				}
 			}
+			return ret;
 		};
 		let leaving = false;
 		// A close of the settings that waits for the theme's closing move: done at once when the part is taken away.
 		let pendingClose: { timer: number; run: () => void } | null = null;
-		// Obsidian gives the new window its own fill (#101012 dark, #E2E3E8 light) whatever the features say: stand 13.12,
-		// one frame (50–150 ms) of a solid box before the part reached the window. Electron tells of the window as soon as it
-		// is made: its fill goes see-through there, long before the window's page is loaded.
-		const app = remote.app;
-		let created: Created | null = null;
-		let createdTimer = 0;
-		// The page window the last claimed window.open gave, and the native window Electron told of for it: matched up
-		// whichever comes first.
-		let child: Window | null = null;
-		let nativeId: number | null = null;
-		const pair = () => {
-			if (child && nativeId !== null) part.nativeOf.set(child, nativeId);
-		};
-		const unCreated = () => {
-			if (createdTimer) window.clearTimeout(createdTimer);
-			createdTimer = 0;
-			if (created) {
-				try {
-					app?.removeListener?.("browser-window-created", created);
-				} catch {
-					// main process gone
-				}
-			}
-			created = null;
-		};
-		const watchCreated = () => {
-			if (typeof app?.on !== "function" || typeof app.removeListener !== "function") return;
-			unCreated();
-			// Only the window this very window.open made: its opener is the main window's page (Electron says so); one window.
-			const mine = remote.getCurrentWindow?.()?.webContents?.mainFrame;
-			const fn: Created = (_e, w) => {
-				// A listener of an earlier call that was not taken away in time does nothing (Codex 0.4.0, п. 4).
-				if (created !== fn) return;
-				try {
-					const by = w.webContents?.opener;
-					if (!mine || !by || by.processId !== mine.processId || by.routingId !== mine.routingId) return;
-				} catch {
-					return;
-				}
-				unCreated();
-				if (w.id !== undefined) {
-					nativeId = w.id;
-					pair();
-				}
-				try {
-					if (w.id !== undefined) part.firstFill.set(w.id, w.getBackgroundColor());
-					w.setBackgroundMaterial?.("none");
-					w.setBackgroundColor(SEE_THROUGH);
-				} catch {
-					// the part sets it again when it reaches the window
-				}
-			};
-			created = fn;
-			try {
-				app.on("browser-window-created", fn);
-			} catch {
-				created = null;
-				return;
-			}
-			/* The window is made in the main process and told of a moment later (stand: within 0,1 s). When it is never told
-			   of (the window was refused), the listener goes by itself: it never waits for the next window (Codex 0.4.0, п. 4). */
-			createdTimer = window.setTimeout(() => {
-				createdTimer = 0;
-				if (created === fn) unCreated();
-			}, 2000);
-		};
-		// eslint-disable-next-line @typescript-eslint/no-this-alias -- the wrappers below run with Obsidian's own this
-		const part = this;
 		const noop = () => undefined;
 		const unOpen = !hasSetting ? noop : around(setting as unknown as { [k: string]: Fn }, {
 			open(next: Fn) {
 				return function (this: unknown, ...a: unknown[]) {
-					return during(() => next.apply(this, a));
+					return during(
+						() => next.apply(this, a),
+						() => setting?.modalEl?.ownerDocument?.defaultView,
+					);
 				};
 			},
 			close(next: Fn) {
@@ -753,10 +1075,10 @@ export class SettingsWindowClear extends Part {
 					const doc = setting?.modalEl?.ownerDocument;
 					const win = doc?.defaultView;
 					if (leaving) return undefined;
-					if (doc && doc !== mainDoc()) part.closing.add(doc);
-					if (!doc || !win || win.closed || doc === mainDoc() || !doc.body.classList.contains(CLEAR_CLASS) || lessMotion(doc)) {
-						return next.apply(this, a);
-					}
+					const animate = !!doc && !!win && !win.closed && doc !== mainDoc() && doc.body.classList.contains(CLEAR_CLASS) && !lessMotion(doc);
+					// A close of its own number (plan v4, 1.4), checked once the window should be gone.
+					if (doc && win && !win.closed && doc !== mainDoc()) part.markClosing(doc, CLOSE_CHECK_MS + (animate ? foldTimes(doc).out : 0));
+					if (!animate || !doc) return next.apply(this, a);
 					leaving = true;
 					doc.body.classList.add(LEAVING_CLASS);
 					// The main window's timer: a closing window may never run its own (stand 13.12: after the cross, Esc no
@@ -773,13 +1095,19 @@ export class SettingsWindowClear extends Part {
 			},
 		});
 		// Windows of notes: Obsidian opens them by these (the first is internal; each one is checked before it is wrapped).
+		// openPopoutLeaf gives the leaf, the other two the window of notes (stand 15.12, С5).
 		const ws = this.ctx.app.workspace as unknown as { [k: string]: unknown };
+		const usedBy = (ret: unknown): unknown => {
+			const r = ret as { getContainer?: () => { win?: unknown } | undefined; win?: unknown } | null | undefined;
+			if (r && typeof r.getContainer === "function") return r.getContainer()?.win;
+			return r?.win;
+		};
 		const openers: { [k: string]: (next: Fn) => Fn } = {};
 		for (const name of ["openPopout", "openPopoutLeaf", "moveLeafToPopout"]) {
 			if (typeof ws[name] !== "function") continue;
 			openers[name] = (next: Fn) =>
 				function (this: unknown, ...a: unknown[]) {
-					return notesOn() ? during(() => next.apply(this, a)) : next.apply(this, a);
+					return notesOn() ? during(() => next.apply(this, a), usedBy) : next.apply(this, a);
 				};
 		}
 		const unWs = Object.keys(openers).length ? around(ws as { [k: string]: Fn }, openers) : noop;
@@ -788,29 +1116,19 @@ export class SettingsWindowClear extends Part {
 				return function (this: unknown, ...a: unknown[]) {
 					if (opening > 0 && !claimed && isObsidianOpen(a[0], a[1] === "_blank" ? a[2] : undefined)) {
 						claimed = true;
-						child = null;
-						nativeId = null;
-						watchCreated();
 						const b = [...a];
 						b[2] = withFrameless(b[2]);
-						let got: Window | null;
-						try {
-							got = next.apply(this, b) as Window | null;
-						} catch (e) {
-							unCreated();
-							throw e;
-						}
-						if (!got) unCreated();
-						else {
-							part.frameless.add(got);
-							child = got;
-							pair();
-						}
-						// The theme's picture must not show for a moment before the plugin reaches the new window.
-						try {
-							got?.document?.documentElement?.classList.add(CLEAR_CLASS);
-						} catch {
-							// not reachable: the window simply shows its first frame as before
+						const got = next.apply(this, b) as Window | null;
+						if (got) {
+							// Kept in memory until the part reaches the window as Obsidian's own (plan v5, 3.A).
+							part.claims.set(got, { fill: fillOf(a[2]), timer: 0 });
+							callWin = got;
+							// The theme's picture must not show for a moment before the plugin reaches the new window.
+							try {
+								got.document?.documentElement?.classList.add(CLEAR_CLASS);
+							} catch {
+								// not reachable: the window simply shows its first frame as before
+							}
 						}
 						return got;
 					}
@@ -819,10 +1137,12 @@ export class SettingsWindowClear extends Part {
 			},
 		});
 		undo(() => {
-			unCreated();
 			unWin();
 			unWs();
 			unOpen();
+			// Windows made see-through and not reached yet get their fill back now.
+			for (const cw of [...part.claims.keys()]) part.giveBackClaim(cw);
+			for (const d of [...part.checks.keys()]) part.dropChecks(d);
 			// A close that was waiting is done now, once, by Obsidian's own close.
 			if (pendingClose) {
 				window.clearTimeout(pendingClose.timer);
@@ -853,21 +1173,6 @@ function tabStrip(doc: Document): (e: MouseEvent) => boolean {
 		const top = Math.min(...strips.map((r) => r.top));
 		return strips.some((r) => r.top <= top + 1 && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
 	};
-}
-
-/** The one native window at the place and of the size of this page's window (-1 when none or more than one). */
-function sameBounds(list: readonly NativeWindow[], win: Window): number {
-	const hits: number[] = [];
-	list.forEach((w, k) => {
-		try {
-			const [x, y] = w.getPosition();
-			const [cw, ch] = w.getSize();
-			if (x === win.screenX && y === win.screenY && cw === win.outerWidth && ch === win.outerHeight) hits.push(k);
-		} catch {
-			// a window that is going
-		}
-	});
-	return hits.length === 1 ? hits[0] : -1;
 }
 
 /** A window's place and size now (null when it is gone). */

@@ -1,6 +1,6 @@
 # Lucent Glass Studio
 
-Fine-tune the Lucent Glass theme for Obsidian: the look, the glass, the background, the highlight and the motion. Every setting starts from our advice, and you can always go back to it.
+Fine-tune the [Lucent Glass](https://community.obsidian.md/themes/lucent-glass) theme for Obsidian: the look, the glass, the background, the highlight and the motion. Every setting starts from our advice, and you can always go back to it.
 
 **Lucent Glass Studio works together with the Lucent Glass theme.** The theme comes out separately. Without it the plugin changes nothing and says so in its settings.
 
