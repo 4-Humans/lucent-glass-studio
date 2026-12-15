@@ -60,13 +60,20 @@ export function outOfRange(text: string, def: Pick<SliderDef, "min" | "max">): b
 	return text.trim() !== "" && Number.isFinite(v) && (v < def.min || v > def.max);
 }
 
-/** Only what a number field may hold: digits, and one decimal sign when the step has decimals. */
+/**
+ * Only what a number field may hold: a minus in front, digits, and one decimal sign when the step has decimals. With no
+ * decimals what comes after a decimal sign goes (a pasted «1,5» is 1, not 15); the minus stays, and the range then holds
+ * the number (0.9.2: «-5» with min 0 is 0, not 5). A second decimal sign ends the number: «1,2.3» is 1,2, not 1,23
+ * (Codex 0.9.2, круг 8, п. 30).
+ */
 export function cleanTyped(text: string, decimals: number): string {
 	let out = "";
 	let sep = false;
 	for (const ch of text) {
 		if (ch >= "0" && ch <= "9") out += ch;
-		else if ((ch === "," || ch === ".") && decimals > 0 && !sep) {
+		else if (ch === "-" && out === "") out += ch;
+		else if (ch === "," || ch === ".") {
+			if (decimals === 0 || sep) break;
 			out += ch;
 			sep = true;
 		}
@@ -131,8 +138,11 @@ function setDesc(s: Setting, text: string, advice: string | null, extra?: (frag:
 	);
 }
 
-/** What each row's ↺ shows (by the row's name: its description changes with the value) and when it began to change. */
-const backWas = new Map<string, { show: boolean; at: number }>();
+/**
+ * What each row's ↺ shows and when it began to change: per window, by the row's setting (0.9.2; was by the row's name,
+ * shared by rows of the same name on other pages and in other windows).
+ */
+const backWas = new WeakMap<Document, Map<string, { show: boolean; at: number }>>();
 
 /**
  * ↺ «Вернуть значение по умолчанию» takes room only while the value is not our advice (owner 14.12 18:49 and 15.12,
@@ -142,13 +152,17 @@ const backWas = new Map<string, { show: boolean; at: number }>();
  * passed (a negative delay), its width measured first so the motion is the button's own width. The durations in
  * styles.css are the theme's --lg-fold-in / --lg-fold-out.
  */
-export function showBack(s: Setting, btn: HTMLElement, show: boolean): void {
-	const key = s.nameEl.textContent ?? "";
-	const last = backWas.get(key);
+export function showBack(btn: HTMLElement, show: boolean, key: string): void {
+	const doc = btn.doc;
+	let was = backWas.get(doc);
+	if (!was) {
+		was = new Map<string, { show: boolean; at: number }>();
+		backWas.set(doc, was);
+	}
+	const last = was.get(key);
 	const now = Date.now();
 	const at = !last ? -Infinity : last.show !== show ? now : last.at;
-	backWas.set(key, { show, at });
-	const doc = btn.doc;
+	was.set(key, { show, at });
 	// The times of the motion table, not read from the theme: reading a style here would draw the new button once
 	// in its final state before the start state is set, and it would then move the wrong way.
 	const span = show ? 350 : 250;
@@ -184,7 +198,7 @@ export function showBack(s: Setting, btn: HTMLElement, show: boolean): void {
 }
 
 /** ↺ «Вернуть значение по умолчанию»: there while the value is not our advice. */
-function backButton(s: Setting, show: boolean, onClick: () => void): HTMLElement {
+function backButton(s: Setting, key: string, show: boolean, onClick: () => void): HTMLElement {
 	let el: HTMLElement | null = null;
 	s.addExtraButton((b) => {
 		b.setIcon("rotate-ccw").setTooltip(t("tab.adviceBack")).onClick(onClick);
@@ -192,7 +206,7 @@ function backButton(s: Setting, show: boolean, onClick: () => void): HTMLElement
 	});
 	const btn = el as unknown as HTMLElement;
 	btn.addClass("lgs-advice-back");
-	showBack(s, btn, show);
+	showBack(btn, show, key);
 	return btn;
 }
 
@@ -209,8 +223,14 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 			const value = Number(p.shown(def.id));
 			// For a setting that goes after another one, the advice is shown as a sum too.
 			const adviceShown = def.follows ? Math.min(def.max, Math.max(def.min, Number(p.shown(def.follows)) + Number(p.advice(def.id)))) : Number(p.advice(def.id));
-			const differs = Math.abs(value - adviceShown) > 1e-9;
+			// After another setting, by the stored offset, not by the sums held to the range: two offsets may show the same number
+			// at the edge and still differ (winBlur has no upper bound in CSS) — Codex 0.9.2, круг 7, Б2.
+			const differs = def.follows ? Math.abs(Number(p.value(def.id)) - Number(p.advice(def.id))) > 1e-9 : Math.abs(value - adviceShown) > 1e-9;
+			let range: HTMLInputElement | null = null;
 			const back = () => {
+				// A disabled slider is not reset either (Codex 0.9.2, круг 8, п. 31).
+				const rr = range;
+				if (rr?.matches(":disabled")) return;
 				p.resetValue(def.id);
 				h.update();
 			};
@@ -226,7 +246,6 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 			h.hint(s, hintKey(def));
 			s.settingEl.addClass("lgs-row", "lgs-row-slider");
 
-			let range: HTMLInputElement | null = null;
 			s.addSlider((sl) => {
 				sl.setLimits(def.min, def.max, def.step).setValue(value);
 				range = sl.sliderEl;
@@ -243,14 +262,38 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 			const width = Math.max(fmt(def.min).length, fmt(def.max).length) + 1;
 			field.setCssProps({ "--lgs-num-ch": `${width}ch` });
 			if (def.unit) box.createSpan({ cls: "lgs-unit", text: unitText(def).trim() });
-			backButton(s, differs, back);
+			backButton(s, def.id, differs, back);
 
 			let current = value;
+			// Our rows are never disabled now; a disabled slider here takes nothing and ends its preview (0.9.2, п. 34).
+			const off = () => r.matches(":disabled");
 			// A preview is on <body> (the slider or the arrows moved it) and has not become a value yet.
 			let previewing = false;
+			// This row as it is drawn now: the preview is this row's own, not of the setting (a row drawn anew for the same
+			// setting has another one — Codex 0.9.2, круг 8, п. 36).
+			const me = {};
+			// While this row's preview is on, each frame looks whether the row is still there: gone (drawn anew, another page,
+			// anything) — its preview goes, and only its own (0.9.2, Codex круг 7, п. 36).
+			let watch = 0;
+			const watchRow = () => {
+				watch = 0;
+				if (!previewing) return;
+				if (!s.settingEl.isConnected || !r.isConnected) {
+					previewing = false;
+					p.endLiveOf(me);
+					return;
+				}
+				// Disabled halfway with no event after it: the preview ends all the same (Codex 0.9.2, круг 8, п. 33).
+				if (off()) {
+					endPreview();
+					return;
+				}
+				watch = s.settingEl.win.requestAnimationFrame(watchRow);
+			};
 			const live = (v: number) => {
 				previewing = true;
-				p.setLive(def.id, v);
+				if (!watch) watch = s.settingEl.win.requestAnimationFrame(watchRow);
+				p.setLive(def.id, v, me);
 				if (warnEl && def.warnAbove !== undefined) warnEl.toggleClass("lgs-gone", v <= def.warnAbove);
 			};
 			// Let go without a change: the slider, the number and the settings as they were (Codex 15.12 повторно, п. 11).
@@ -260,10 +303,10 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 				if (warnEl && def.warnAbove !== undefined) warnEl.toggleClass("lgs-gone", current <= def.warnAbove);
 				if (!previewing) return;
 				previewing = false;
-				p.endLive();
+				p.endLiveOf(me);
 			};
 			const commit = (v: number) => {
-				if (Math.abs(v - current) < 1e-9) {
+				if (off() || Math.abs(v - current) < 1e-9) {
 					endPreview();
 					return;
 				}
@@ -272,7 +315,15 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 				p.setValue(def.id, v);
 				h.update();
 			};
+			// A value put on the slider by code: the field shows it, unless the person is typing in it (0.9.2).
+			r.addEventListener("lg-value", () => {
+				if (field.doc.activeElement !== field) field.value = fmt(Number(r.value));
+			});
 			r.addEventListener("input", () => {
+				if (off()) {
+					endPreview();
+					return;
+				}
 				const v = Number(r.value);
 				field.value = fmt(v);
 				field.removeClass("lgs-num-bad");
@@ -287,14 +338,20 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 			const apply = () => {
 				const v = parseTyped(field.value, def);
 				field.removeClass("lgs-num-bad");
+				if (off()) {
+					endPreview();
+					return;
+				}
 				// Nothing readable typed: the number, the slider and a preview of the arrows go back (Codex 0.9.1, п. 13).
 				if (v === null) {
 					endPreview();
 					return;
 				}
+				// What the slider took (its own rounding) is what is kept (Codex 0.9.2, круг 8, п. 35).
 				r.value = String(v);
-				field.value = fmt(v);
-				commit(v);
+				const got = Number(r.value);
+				field.value = fmt(got);
+				commit(got);
 			};
 			field.addEventListener("focus", () => field.select());
 			field.addEventListener("input", () => {
@@ -315,6 +372,12 @@ function sliderRow(h: RowHost, def: SliderDef): SettingDefinition {
 					field.blur();
 				} else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
 					e.preventDefault();
+					if (off()) {
+						endPreview();
+						return;
+					}
+					// The arrows give a number in range: the red frame of a number typed outside it goes (Codex круг 7, п. 35).
+					field.removeClass("lgs-num-bad");
 					const now = parseTyped(field.value, def) ?? current;
 					const v = clampToStep(def, now + (e.key === "ArrowUp" ? def.step : -def.step));
 					field.value = fmt(v);
@@ -379,7 +442,7 @@ function colorRow(h: RowHost, def: ColorDef): SettingDefinition {
 				attr: { autocomplete: "off", spellcheck: "false", maxlength: "7", "aria-label": t("color.hex") },
 			});
 			field.value = value.toUpperCase();
-			backButton(s, value !== advice, back);
+			backButton(s, def.id, value !== advice, back);
 			// Until our colour window serves every colour (next piece of step 3), the square leads to the HEX field.
 			sw.addEventListener("click", () => field.focus());
 			/* The colour this field already gave. Enter redraws the rows, which takes the focused field out of the page; the
@@ -453,7 +516,7 @@ function glassKindRow(h: RowHost, def: ChoiceDef): SettingDefinition {
 					h.update();
 				});
 			});
-			backButton(s, kind !== advice || own, back);
+			backButton(s, def.id, kind !== advice || own, back);
 		},
 	};
 }
@@ -553,7 +616,7 @@ function fieldKindRow(h: RowHost, def: ChoiceDef): SettingDefinition {
 					h.update();
 				});
 			});
-			backButton(s, kind !== advice, () => {
+			backButton(s, def.id, kind !== advice, () => {
 				p.chooseField(advice);
 				h.update();
 			});
@@ -601,7 +664,7 @@ export function fieldColorsRow(h: RowHost): SettingDefinition {
 					h.update();
 				});
 			});
-			backButton(s, own, () => {
+			backButton(s, "fieldColors", own, () => {
 				p.resetFieldColors();
 				h.update();
 			});
@@ -817,7 +880,7 @@ function choiceRow(h: RowHost, def: ChoiceDef): SettingDefinition {
 				});
 			});
 			if (def.id === "hlColors" && value !== "rainbow") ownColorDots(h, s, value === "two" ? 2 : 3);
-			backButton(s, value !== advice, () => {
+			backButton(s, def.id, value !== advice, () => {
 				p.resetValue(def.id);
 				h.update();
 			});
@@ -1126,7 +1189,7 @@ export function winColorsRow(h: RowHost, defs: readonly ColorDef[]): SettingDefi
 					h.update();
 				});
 			}
-			backButton(s, differs.length > 0, () => {
+			backButton(s, "winColors", differs.length > 0, () => {
 				for (const d of defs) p.resetValue(d.id);
 				h.update();
 			});

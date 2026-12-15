@@ -215,6 +215,10 @@ body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn.lg-sr-off {
 	pointer-events: none;
 	transition: opacity var(--lg-fold-out, 250ms) ease-in;
 }
+/* The hidden ↺ keeps no touch zone of «Зоны касания 44 px» either (Codex 0.9.2, круг 8, п. 67). */
+body:is(.is-phone, .is-tablet) .lg-sr-btn.lg-sr-off.lg-hit::after {
+	pointer-events: none;
+}
 body:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn.lg-sr-now,
 body.lg-less-motion:is(.is-phone, .is-tablet, :not(.is-mobile)) .lg-sr-btn {
 	transition: none;

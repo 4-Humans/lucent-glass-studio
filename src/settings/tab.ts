@@ -148,7 +148,7 @@ export class LgsSettingTab extends PluginSettingTab {
 									this.update();
 								});
 							});
-							this.adviceButton(s, current !== advice, () => {
+							this.adviceButton(s, `view:${side}`, current !== advice, () => {
 								p.chooseView(advice);
 								this.update();
 							});
@@ -186,7 +186,7 @@ export class LgsSettingTab extends PluginSettingTab {
 						this.update();
 					});
 				});
-				this.adviceButton(s, off, () => {
+				this.adviceButton(s, "preset", off, () => {
 					p.choosePreset(advice.id);
 					this.update();
 				});
@@ -527,7 +527,7 @@ export class LgsSettingTab extends PluginSettingTab {
 	}
 
 	/** «Вернуть совет»: a round arrow, there only while the value is not our advice (showBack). */
-	private adviceButton(s: Setting, show: boolean, onClick: () => void): HTMLElement {
+	private adviceButton(s: Setting, key: string, show: boolean, onClick: () => void): HTMLElement {
 		let el: HTMLElement | null = null;
 		s.addExtraButton((b) => {
 			b.setIcon("rotate-ccw").setTooltip(t("tab.adviceBack")).onClick(onClick);
@@ -535,7 +535,7 @@ export class LgsSettingTab extends PluginSettingTab {
 		});
 		const btn = el as unknown as HTMLElement;
 		btn.addClass("lgs-advice-back");
-		showBack(s, btn, show);
+		showBack(btn, show, key);
 		return btn;
 	}
 

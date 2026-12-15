@@ -112,8 +112,26 @@ export class Haptics extends Part {
 			} else if (k === "button" && c().buttons) tick();
 		});
 		const prev = new WeakMap();
+		// A value set by code (lg-value of the part «Ползунки») is taken into the history without a tick, so a finger that
+		// goes back to the old number ticks (Codex 0.9.2, круг 8, п. 71). Taken a moment later, and only when no input of
+		// the same slider came meanwhile: the grip's write sends lg-value and then input, and that step ticks.
+		const code = new Map<HTMLInputElement, string>();
+		const onCode = (e: Event) => {
+			const el = asElement(e.target) as HTMLInputElement | null;
+			if (el?.type !== "range") return;
+			code.set(el, el.value);
+			queueMicrotask(() => {
+				const v = code.get(el);
+				if (v === undefined) return;
+				code.delete(el);
+				prev.set(el, v);
+			});
+		};
+		doc.addEventListener("lg-value", onCode, { capture: true });
+		undo(() => doc.removeEventListener("lg-value", onCode, { capture: true }));
 		this.listen(doc, undo, "input", (e) => {
 			const el = asElement(e.target) as HTMLInputElement | null;
+			if (el) code.delete(el);
 			if (!mobile() || !c().on || !c().sliders || el?.type !== "range") return;
 			if (prev.get(el) === el.value) return;
 			prev.set(el, el.value);

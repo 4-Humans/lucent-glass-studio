@@ -448,7 +448,7 @@ test("sliders: typed number, field width, grip value, defaults, as in the insert
 	// The field shows the step's digits; no step: two digits.
 	assert.equal(L.formatValue("0.01", 0.5), "0.50");
 	assert.equal(L.formatValue("1", 250), "250");
-	assert.equal(L.formatValue("any", 0.28671), "0.29");
+	assert.equal(L.formatValue("any", 0.28671), "0.28671");
 	// Width: the longest of min, max, shown, value, at least 2, plus half a ch.
 	assert.equal(L.fieldWidthCh({ min: "0", max: "1000", step: "1", value: "250" }, ""), 4.5);
 	assert.equal(L.fieldWidthCh({ min: "0", max: "5", step: "1", value: "1" }, "1"), 2.5);
@@ -711,7 +711,7 @@ test("number field rules", () => {
 	assert.equal(L.parseTyped("", d), null);
 	assert.equal(L.outOfRange("2,5", d), true);
 	assert.equal(L.outOfRange("1", d), false);
-	assert.equal(L.cleanTyped("1a,2.3", 2), "1,23");
+	assert.equal(L.cleanTyped("1a,2.3", 2), "1,2");
 	assert.equal(L.cleanTyped("58%", 0), "58");
 	assert.equal(L.formatNumber(1.35, 0.05, ","), "1,35");
 	assert.equal(L.formatNumber(58, 1, ","), "58");

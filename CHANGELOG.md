@@ -2,6 +2,15 @@
 
 What changed in each version of Lucent Glass Studio, newest first. The same notes are on the [Releases](https://github.com/4-Humans/lucent-glass-studio/releases) page.
 
+## 0.9.2 (2026-12-15)
+
+Sliders on the phone.
+
+- **Sliders on the phone.** Dragging a slider no longer moves the settings page along with it, so the value follows the finger. A drag that is cancelled puts the value back.
+- **The handle stays on the slider.** After rows appear, scroll or change size, the handle always sits on the slider at its value.
+- **The number beside a slider.** It shows the value the slider really has, takes a typed number with a comma or a point and rounds it to the slider's step, and is off while the slider is off.
+- **↺ beside a slider.** It brings back the recommended value in one smooth move and does nothing while the slider is off.
+
 ## 0.9.1 (2026-12-15)
 
 Fixes after two rounds of code review.

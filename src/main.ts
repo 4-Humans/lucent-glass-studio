@@ -249,8 +249,13 @@ export default class LucentGlassStudio extends Plugin {
 		}
 		// The person chose another kind of background: a picture still being read for this side is dropped (Codex 15.12 повторно, п. 12).
 		if (id === "fieldKind") this.imageTurn[this.side]++;
-		// A slider let go on a new value: its preview became the value (DeepSeek 0.9.1 повторно, п. 11).
-		this.previewOn = false;
+		// A slider let go on a new value: its preview became the value (DeepSeek 0.9.1 повторно, п. 11). Another setting's
+		// value leaves a preview of this one on (Codex 0.9.2, круг 8, п. 37).
+		if (this.liveId === id) {
+			this.previewOn = false;
+			this.liveId = null;
+			this.liveOwner = null;
+		}
 		this.storeOrForget(id, v);
 		// The bar has only «без бликов» and «вспышка»: a highlight it cannot have goes back to ours.
 		if (id === "pickKind" && v === "bar" && ["run", "glow"].includes(String(this.value("hlKind")))) this.store.reset("hlKind", this.side);
@@ -291,10 +296,12 @@ export default class LucentGlassStudio extends Plugin {
 	}
 
 	/** While a slider moves: the variable straight on <body>, nothing stored (the store writes on release). */
-	setLive(id: string, shownNumber: number): void {
+	setLive(id: string, shownNumber: number, owner: object | null = null): void {
 		const def = settingById(id);
 		if (!def || def.kind !== "slider" || !def.cssVar || !this.session) return;
 		this.previewOn = true;
+		this.liveId = id;
+		this.liveOwner = owner;
 		let v = shownNumber;
 		if (def.follows) v = Number((shownNumber - Number(this.shown(def.follows))).toFixed(6));
 		this.session.setLive(def.cssVar, cssValue(def, v), id === "fieldDim" || id === "fieldBlur" ? FIELD_FX_CLASS : undefined);
@@ -308,11 +315,22 @@ export default class LucentGlassStudio extends Plugin {
 	 *  back (Codex 15.12 повторно, п. 11). */
 	endLive(): void {
 		this.previewOn = false;
+		this.liveId = null;
+		this.liveOwner = null;
 		this.session?.repaintNow();
 	}
 
 	/** A slider's preview is on <body> and was neither kept nor dropped (the settings closed meanwhile). */
 	private previewOn = false;
+	/** Whose preview it is: a row ends only its own (0.9.2). */
+	private liveId: string | null = null;
+	/** The row as drawn that began it: a row drawn anew for the same setting is another one (Codex 0.9.2, круг 8, п. 36). */
+	private liveOwner: object | null = null;
+
+	/** A row ends its own preview, never another row's that began meanwhile (0.9.2, Codex круг 7, план 11б). */
+	endLiveOf(owner: object): void {
+		if (this.previewOn && this.liveOwner === owner) this.endLive();
+	}
 
 	/** The settings close: a preview still on goes (DeepSeek 0.9.1, п. 8). */
 	endLiveIfOn(): void {
