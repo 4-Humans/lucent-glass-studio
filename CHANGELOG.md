@@ -2,6 +2,14 @@
 
 What changed in each version of Lucent Glass Studio, newest first. The same notes are on the [Releases](https://github.com/4-Humans/lucent-glass-studio/releases) page.
 
+## 0.9.3 (2026-12-16)
+
+Your exact accent colour, notices above the GistWise button, Esc in dropdown lists.
+
+- **Readable text on accent.** A new setting in Text and colour. On, as before, fills in the accent colour get darker under white text. Off, fills keep your exact accent colour, with white or black text by its lightness. It needs Lucent Glass 0.9.3.
+- **Notices above the GistWise button.** On a phone, notices no longer cover the floating search button of GistWise 1.6.0: they stand above it. A tall stack that would go past the top of the screen stays in its usual place, and the place is worked out again when a notice goes away.
+- **Esc closes an open dropdown list.** In the settings, Esc now closes a dropdown list that is open, as with Obsidian's own theme, and the settings window stays open.
+
 ## 0.9.2 (2026-12-15)
 
 Sliders on the phone.

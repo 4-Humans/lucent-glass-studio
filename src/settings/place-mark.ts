@@ -115,6 +115,7 @@ export const MARKS: Readonly<Record<string, PlaceMark>> = {
 	font: m(TEXT, "mark.text"),
 	muted: m([".lgs-text-muted"], "mark.muted"),
 	inkK: m(TEXT, "mark.text"),
+	accentReadable: m([".lgs-text-button"], "mark.accentFill"),
 	// «Внутри заметки»
 	noteLook: m([".lgs-note-sheet .callout", ".lgs-note-pair pre", ".lgs-note-pair table", ".lgs-note-line code"], "mark.inNote"),
 	noteCallouts: m([".lgs-note-sheet .callout"], "mark.callout"),

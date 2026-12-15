@@ -372,6 +372,9 @@ export const SETTINGS: readonly SettingDef[] = [
 	// The theme puts up to 96 % in grey and crystal glass: the range goes to 100 (owner 13.12 06:04).
 	{ ...TX, id: "muted", kind: "slider", sub: "textMore", min: 30, max: 100, step: 1, unit: "%", cssVar: "--lg-muted", advice: "theme", fallback: 64, text: "set.muted" },
 	{ ...TX, id: "inkK", kind: "slider", sub: "textMore", min: 1, max: 10, step: 0.5, unit: "", cssVar: "--lg-ink-k", advice: "theme", fallback: 4, text: "set.inkK" },
+	// Accent fills get darker under white text (theme 0.9.2); off, they keep the exact accent colour: the theme's class
+	// lg-accent-exact, contract 2.9 (owner 16.12 03:04). One value for both sides: it is about the accent, not the glass.
+	{ ...TX, id: "accentReadable", kind: "toggle", scope: "common", sub: "main", offClass: "lg-accent-exact", advice: true, contract: 9, text: "set.accentReadable" },
 
 	// «Внутри заметки». The look: the theme's glass tiles or Obsidian's own (lg-note-plain, the canvas goes with it).
 	{ ...NT, id: "noteLook", kind: "choice", options: NOTE_LOOKS, classes: { glass: "", plain: "lg-note-plain" }, advice: "glass", text: "set.noteLook" },

@@ -18,7 +18,7 @@ export { zoneOf, share } from "../src/parts/hit-area";
 export { luminance, contrast, worstContrast, leastDensity, leastDensityBatched, floorKey } from "../src/parts/glass-floor";
 export { runFrames } from "../src/parts/marquee";
 export { keyboardLine, riseBy } from "../src/parts/field-above-keyboard";
-export { noticeLift } from "../src/parts/notice-place";
+export { noticeLift, gistwiseButton } from "../src/parts/notice-place";
 export { menuShift, translateOf } from "../src/parts/canvas-menu";
 export { sliderGeo, thumbX, scrollAt } from "../src/parts/table-slider";
 export { tipOf } from "../src/parts/bases-tips";

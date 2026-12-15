@@ -674,7 +674,8 @@ body.is-tablet .lgs-row .lgs-swatches > input[type="color"].lgs-dot {
 	border-radius: 999px;
 	font-size: var(--font-ui-smaller);
 	color: var(--text-on-accent);
-	background: var(--interactive-accent);
+	/* The theme's accent fill, as on the real buttons: darker under white text, or the exact accent (lg-accent-exact). */
+	background: var(--lg-accent-fill, var(--interactive-accent));
 }
 .lgs-accent-name {
 	color: var(--text-muted);

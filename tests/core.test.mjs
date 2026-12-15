@@ -419,7 +419,7 @@ test("motion parts: pure rules carried over from the inserts", () => {
 	assert.equal(L.paintWait(5000, 3), 90, "never more than 90 ms");
 	assert.equal(L.originAt(null, null, { left: 0, top: 0, width: 10, height: 10 }), "top left");
 	assert.equal(L.originAt(500, -5, { left: 100, top: 100, width: 200, height: 80 }), "200px 0px");
-	assert.equal(L.PARTS.length, 32);
+	assert.equal(L.PARTS.length, 33, "0.9.3: Esc closes the open list (select-esc)");
 });
 
 test("select sheet: options become menu rows, groups split by a line", () => {
@@ -535,6 +535,77 @@ test("notice place: above the GistWise button only when it lies in the band over
 	assert.equal(L.noticeLift({ top: 640, bottom: 684 }, 700, 12, 780), "152px");
 	assert.equal(L.noticeLift({ top: 500, bottom: 544 }, 700, 12, 780), "");
 	assert.equal(L.noticeLift({ top: 710, bottom: 760 }, 700, 12, 780), "");
+});
+
+test("notice place 0.9.3: the band is as tall as the notices; the button of GistWise 1.6.0 first, the old panel second", () => {
+	// A notice 100 px tall, the button 80 px above the menu: the old 60 px band missed it (plan 0.9.3, T2.4).
+	assert.equal(L.noticeLift({ top: 576, bottom: 620 }, 700, 12, 780, 60), "", "60 px band: the button is above it");
+	assert.equal(L.noticeLift({ top: 576, bottom: 620 }, 700, 12, 780, 100), "216px", "100 px of notices: lifted over the button");
+	assert.equal(L.noticeLift({ top: 640, bottom: 684 }, 700, 12, 780, 0), "152px", "no height yet: the 60 px band as before");
+	assert.equal(L.noticeLift({ top: 640, bottom: 684 }, 700, 12, 780, 30), "152px", "one short notice still meets a low button");
+	assert.equal(L.noticeLift({ top: 600, bottom: 644 }, 700, 12, 780, 30), "", "one short notice, a higher button: no lift");
+	// 0.9.3 И1 (Codex 1, DeepSeek): a stack that would rise past the top of the screen is not lifted
+	assert.equal(L.noticeLift({ top: 400, bottom: 444 }, 800, 12, 900, 450), "", "the stack would start at -62 px: theme's place");
+	assert.equal(L.noticeLift({ top: 400, bottom: 444 }, 800, 12, 900, 388), "512px", "the stack starts exactly at 0: still lifted");
+	assert.equal(L.noticeLift({ top: 100, bottom: 144 }, 400, 12, 500, 300), "", "a high button and a tall stack: theme's place");
+	const el = (w, h) => ({ getBoundingClientRect: () => ({ width: w, height: h }) });
+	const doc = (map) => ({ querySelector: (sel) => map[sel] ?? null });
+	const FAB = ".gistwise-fab.is-phone:not(.is-gone)", PANEL = ".gistwise-panel.is-phone.is-collapsed";
+	const fab = el(44, 44), panel = el(44, 44), empty = el(0, 0);
+	assert.equal(L.gistwiseButton(doc({ [FAB]: fab, [PANEL]: empty })), fab, "1.6.0: the button, not the 0 × 0 panel");
+	assert.equal(L.gistwiseButton(doc({ [PANEL]: panel })), panel, "before 1.6.0: the collapsed panel");
+	assert.equal(L.gistwiseButton(doc({ [FAB]: empty, [PANEL]: panel })), panel, "a button with no box is passed by");
+	assert.equal(L.gistwiseButton(doc({ [PANEL]: empty })), null, "nothing drawn: no button");
+	assert.equal(L.gistwiseButton(doc({})), null);
+});
+
+test("accent fill 0.9.3: «Readable text on accent» is on by default; off puts lg-accent-exact; only with theme contract 2.9", () => {
+	const def = L.settingById("accentReadable");
+	assert.equal(def.kind, "toggle");
+	assert.equal(def.group, "text");
+	assert.equal(def.sub, "main");
+	assert.equal(def.scope, "common", "one value for both sides");
+	assert.equal(def.advice, true, "on by default: the theme's darker fills, as in 0.9.2");
+	assert.equal(def.offClass, "lg-accent-exact");
+	assert.ok(L.OWNED_CLASSES.includes("lg-accent-exact"), "taken off when the plugin stops");
+	const desk = { isDesktop: true, isMobile: false, isMacOS: false }, phone = { isDesktop: false, isMobile: true, isMacOS: false };
+	assert.equal(L.settingLive(def, desk, 9), true, "theme 2.9: the row is there");
+	assert.equal(L.settingLive(def, phone, 9), true, "on phones too");
+	assert.equal(L.settingLive(def, desk, 8), false, "theme 2.8 (Lucent Glass 0.9.2) has no class: no row");
+	const store = {};
+	const base = {
+		side: "dark",
+		view: () => "v1-dark",
+		value: (id, s) => (store[id] === undefined ? L.adviceOf(L.settingById(id), { side: s, view: "v1-dark", get: () => undefined, theme: () => undefined }) : store[id]),
+		stored: (id) => store[id],
+		platform: desk,
+		minor: 9,
+	};
+	assert.ok(!L.computePaint(base).classes.includes("lg-accent-exact"), "on: no class");
+	store.accentReadable = false;
+	assert.ok(L.computePaint(base).classes.includes("lg-accent-exact"), "off: the class");
+	assert.ok(L.computePaint({ ...base, side: "light", view: () => "v1-light" }).classes.includes("lg-accent-exact"), "and on the light side");
+	assert.ok(!L.computePaint({ ...base, minor: 8 }).classes.includes("lg-accent-exact"), "older theme: never the class");
+	store.accentReadable = true;
+	assert.ok(!L.computePaint(base).classes.includes("lg-accent-exact"), "on again: the class goes");
+	assert.ok("accentReadable" in L.MARKS && L.MARKS.accentReadable.at.includes(".lgs-text-button") && L.MARKS.accentReadable.label === "mark.accentFill", "the place mark shows the sample button");
+	for (const code of ["en", "ru"]) for (const k of ["set.accentReadable.name", "set.accentReadable.desc", "set.accentReadable.hint", "mark.accentFill"]) assert.ok(L.ALL_LOCALES[code][k]?.trim(), `${code}: ${k}`);
+});
+
+test("accent fill 0.9.3: ↺ brings «on» back; export and import carry «off»", async () => {
+	const a = new L.Store(fakeHost(null), 0);
+	await a.load();
+	a.set("accentReadable", "dark", false);
+	assert.equal(a.stored("accentReadable", "dark"), false);
+	assert.equal(a.stored("accentReadable", "light"), false, "common: the same on the light side");
+	const text = a.exportJson();
+	const b = new L.Store(fakeHost(null), 0);
+	await b.load();
+	assert.equal(await b.importJson(text), "ok");
+	assert.equal(b.stored("accentReadable", "dark"), false, "the file brings «off»");
+	b.reset("accentReadable", "dark");
+	assert.equal(b.stored("accentReadable", "dark"), undefined, "↺: nothing kept, so our advice — on");
+	assert.equal(L.validValue(L.settingById("accentReadable"), "no"), undefined, "a wrong value in a file is not taken");
 });
 
 test("canvas menu: above, under, to the side, round what is in the way, last resort on the phone", () => {

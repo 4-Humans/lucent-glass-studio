@@ -11,7 +11,7 @@ Fine-tune the [Lucent Glass](https://community.obsidian.md/themes/lucent-glass) 
 - **Glass.** Density, blur and colour of the glass of the panels and of the note.
 - **Background.** What lies under the glass: folds of light, spots, a gradient, a colour or a picture from your vault.
 - **Selected item.** How the open note, a settings section or a menu item is marked: a tile, a bar or a well, with a highlight that rides to the next item.
-- **Text and colour.** Accent colour, font (Inter or your system font) and dimmed text.
+- **Text and colour.** Accent colour, font (Inter or your system font), dimmed text and readable text on accent fills.
 - **Inside a note.** Callouts, code blocks and tables in the theme's glass or as in Obsidian.
 - **Dividers, toggles, window buttons and crosses.** Their colour and motion.
 - **Vibration.** A light answer of the phone to buttons and sliders.

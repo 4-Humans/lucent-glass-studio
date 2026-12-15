@@ -14,6 +14,7 @@ import { GlassFloor } from "./glass-floor";
 import { Marquee } from "./marquee";
 import { FieldAboveKeyboard } from "./field-above-keyboard";
 import { NoticePlace } from "./notice-place";
+import { SelectEsc } from "./select-esc";
 import { CanvasMenu } from "./canvas-menu";
 import { TableSlider } from "./table-slider";
 import { ViewDrill } from "./view-drill";
@@ -36,4 +37,4 @@ import { SettingsWindowClear } from "./settings-window-clear";
 import { Marks } from "./marks";
 import { Strong } from "./strong";
 
-export const PARTS: ReadonlyArray<new (ctx: PartContext) => Part> = [FoldMotion, SheetMotion, PopMotion, SelectSheet, Sliders, HitArea, OutsideClose, GlassFloor, Marquee, FieldAboveKeyboard, NoticePlace, CanvasMenu, TableSlider, ViewDrill, BasesTips, GraphRoom, GraphLabels, StatusRoom, StatusbarSync, TabSwitch, AccentNoReset, AccentPicker, DangerAction, ThemeSwitchHint, Haptics, PanelButtons, DrawerTiming, ThemeSettingsButton, SettingsTabTitle, SettingsWindowClear, Marks, Strong];
+export const PARTS: ReadonlyArray<new (ctx: PartContext) => Part> = [FoldMotion, SheetMotion, PopMotion, SelectSheet, SelectEsc, Sliders, HitArea, OutsideClose, GlassFloor, Marquee, FieldAboveKeyboard, NoticePlace, CanvasMenu, TableSlider, ViewDrill, BasesTips, GraphRoom, GraphLabels, StatusRoom, StatusbarSync, TabSwitch, AccentNoReset, AccentPicker, DangerAction, ThemeSwitchHint, Haptics, PanelButtons, DrawerTiming, ThemeSettingsButton, SettingsTabTitle, SettingsWindowClear, Marks, Strong];
