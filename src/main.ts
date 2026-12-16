@@ -8,7 +8,7 @@ import { initTexts, t } from "./i18n";
 import { Store, type StoreHost } from "./core/store";
 import { makeStoreHost } from "./core/store-host";
 import { SETTINGS, KIND_BOUND, settingById, cssValue, type AdviceContext, type Value } from "./core/registry";
-import { computePaint, effectiveValue, shownValue, FIELD_FX_CLASS } from "./core/paint";
+import { computePaint, effectiveValue, shownValue, FIELD_FX_CLASS, pluginOnIn } from "./core/paint";
 import { FIELD_COLORS, FIELD_COLOR_IDS, type FieldKind } from "./core/field";
 import { compat, readMarker, sameMarker, NO_THEME, type Compat, type Marker } from "./core/contract";
 import { ThemeSession } from "./core/session";
@@ -527,6 +527,14 @@ export default class LucentGlassStudio extends Plugin {
 		const app = this.app as unknown as AccentApp;
 		app.vault.setConfig("accentColor", before);
 		app.updateAccentColor?.();
+	}
+
+	/**
+	 * The plugin with this id is on now (0.9.4, owner 16.12 09:19): rows and words about GistWise and the graph legend are shown only
+	 * then. Not known (no list of plugins) — counted as off: better a row missing than one for a plugin that is not there.
+	 */
+	pluginEnabled(id: string): boolean {
+		return pluginOnIn((this.app as unknown as { plugins?: unknown }).plugins, id);
 	}
 
 	/** Obsidian's own accent colour («Оформление»), "" when none. */

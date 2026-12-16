@@ -938,6 +938,10 @@ body:is(.is-phone, .is-tablet) .lgs-tab .setting-item.mod-navigable > .setting-i
 .lgs-pl-glass .lgs-pl-tab {
 	grid-column: span 2;
 }
+/* «Где светится» (0.9.4): no tabs there; the legend is a window of its own, like the menu and the palette. */
+.lgs-glow-sample .lgs-pl-legend {
+	grid-column: span 2;
+}
 .lgs-places-sample .lgs-pl-pop {
 	background: var(--lg-pop-fill, var(--background-secondary));
 	-webkit-backdrop-filter: var(--lg-pop-filter, none);

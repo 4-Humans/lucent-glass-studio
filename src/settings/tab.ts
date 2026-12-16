@@ -10,12 +10,12 @@
 import { Notice, Platform, PluginSettingTab, setTooltip, type App, type Setting, type SettingDefinition, type SettingDefinitionItem, type SettingDefinitionPage } from "obsidian";
 import { t, type TextKey } from "../i18n";
 import { SETTINGS, KIND_OWN, settingById, type ColorDef, type Sub } from "../core/registry";
-import { settingLive } from "../core/paint";
+import { glowAtVisible, settingLive } from "../core/paint";
 import { VIEWS, ADVICE_VIEW, viewById, type ViewId } from "../core/views";
 import { PRESETS as SETS, layoutOf, presetAdvice, presetsOf } from "../core/presets";
 import { saveToFile, loadFromFile } from "./io";
 import { rewriteNotice } from "../core/store";
-import { accentRow, showBack, fieldColorsRow, fieldReadRow, fieldSampleRow, glassSampleRow, pickSampleRow, placesSampleRow, rowFor, sepSampleRow, textSampleRow, noteSampleRow, winColorsRow, winSampleRow, switchTryRow, hapticsTryRow, type AccentInfo, type RowHost } from "./rows";
+import { accentRow, showBack, fieldColorsRow, fieldReadRow, fieldSampleRow, glassSampleRow, pickSampleRow, placesSampleRow, glowSampleRow, rowFor, sepSampleRow, textSampleRow, noteSampleRow, winColorsRow, winSampleRow, switchTryRow, hapticsTryRow, type AccentInfo, type RowHost } from "./rows";
 import { PRESETS, hsl2rgb, rgb2hex } from "../parts/accent-picker";
 import { MARKS, PlaceMarks } from "./place-mark";
 import type LucentGlassStudio from "../main";
@@ -259,14 +259,22 @@ export class LgsSettingTab extends PluginSettingTab {
 	private pickPage(): SettingDefinitionPage {
 		const p = this.plugin;
 		const get = (id: string) => p.value(id);
-		const sub = (id: Sub, key: "tile" | "well" | "travel" | "hlMore" | "bar" | "places", visible?: () => boolean): SettingDefinitionPage => ({
+		const sub = (id: Sub, key: "tile" | "well" | "travel" | "hlMore" | "bar" | "places" | "glowAt", visible?: () => boolean): SettingDefinitionPage => ({
 			type: "page",
 			id: `pick-${id}`,
 			name: t(`page.pick.${key}`),
 			desc: t(`page.pick.${key}.desc`),
 			visible,
-			// The sample on top of every page of the group (owner 13.12 17:59); «Где показывать» has its own: the five places (step 4).
-			items: [this.sideLine(), { type: "group", id: `pick-${id}-rows`, items: [id === "places" ? placesSampleRow(this.rowHost) : { ...pickSampleRow(this.rowHost), id: `pickSample-${id}` }, ...this.rows("pick", id)] }],
+			// The sample on top of every page of the group (owner 13.12 17:59); «Где показывать» has its own: the five places (step 4);
+			// «Где светится» too: the places that glow (0.9.4).
+			items: [
+				this.sideLine(),
+				{
+					type: "group",
+					id: `pick-${id}-rows`,
+					items: [id === "places" ? placesSampleRow(this.rowHost) : id === "glowAt" ? glowSampleRow(this.rowHost) : { ...pickSampleRow(this.rowHost), id: `pickSample-${id}` }, ...this.rows("pick", id)],
+				},
+			],
 		});
 		return {
 			type: "page",
@@ -288,6 +296,7 @@ export class LgsSettingTab extends PluginSettingTab {
 						sub("bar", "bar", () => get("pickKind") === "bar"),
 						sub("travel", "travel"),
 						sub("hlMore", "hlMore", () => get("hlKind") !== "none"),
+						sub("glowAt", "glowAt", () => glowAtVisible(get, Platform, p.minor)),
 						sub("places", "places", () => settingLive(settingById("place-tree")!, Platform, p.minor)),
 					],
 				},

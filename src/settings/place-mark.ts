@@ -101,6 +101,13 @@ export const MARKS: Readonly<Record<string, PlaceMark>> = {
 	"place-settings": m([".lgs-pl-settings"], "set.place.settings.name"),
 	"place-menu": m([".lgs-pl-menu"], "set.place.menu.name"),
 	"place-prompt": m([".lgs-pl-prompt"], "set.place.prompt.name"),
+	// «Где светится» (0.9.4): each place its fragment; under the mouse — the tree's line and the menu's item (in the bar there is no menu).
+	"glow-hover": m([".lgs-pl-tree .lgs-hover", ".lgs-pl-menu .lgs-hover"], "set.glow.hover.name"),
+	"glow-tree": m([".lgs-pl-tree"], "set.glow.tree.name"),
+	"glow-settings": m([".lgs-pl-settings"], "set.glow.settings.name"),
+	"glow-menu": m([".lgs-pl-menu"], "set.glow.menu.name"),
+	"glow-prompt": m([".lgs-pl-prompt"], "set.glow.prompt.name"),
+	"glow-legend": m([".lgs-pl-legend"], "set.glow.legend.name"),
 	// «Разделители»
 	divOn: m(SEP, "mark.lines", "line"),
 	sepLine: m(SEP, "mark.lines", "line"),

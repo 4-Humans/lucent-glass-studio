@@ -2367,3 +2367,136 @@ test("Store 0.9.1 (Codex п. 9): a read of the check that ends after a newer rea
 	assert.equal(s.status, "checking", "the late whole read is dropped: the newer damaged text is checked");
 	s.stop();
 });
+
+test("«Где светится» (0.9.4): six rows, their classes, devices, the bar, the page and the theme's contract", () => {
+	const places = ["hover", "tree", "settings", "menu", "prompt", "legend"];
+	assert.deepEqual([...L.GLOW_AT], places);
+	const desk = { isDesktop: true, isMobile: false, isMacOS: false }, phone = { isDesktop: false, isMobile: true, isMacOS: false };
+	for (const place of places) {
+		const d = L.settingById(`glow-${place}`);
+		assert.ok(d && d.kind === "toggle" && d.sub === "glowAt" && d.group === "pick", place);
+		assert.equal(d.offClass, `lg-nohl-${place}`, place);
+		assert.equal(d.contract, 10, place);
+		assert.equal(d.advice, true, place);
+		assert.ok(L.OWNED_CLASSES.includes(`lg-nohl-${place}`), `${place}: taken off when the plugin stops`);
+		assert.equal(L.settingLive(d, desk, 10), true, `${place}: computer, theme 2.10`);
+		assert.equal(L.settingLive(d, desk, 9), false, `${place}: theme 2.9 has no lg-nohl-*`);
+		assert.equal(L.settingLive(d, phone, 10), place === "tree", `${place}: on a phone only the tree`);
+		const bar = d.showIf ? d.showIf((id) => (id === "pickKind" ? "bar" : "flash"), "v2-dark", () => true) : true;
+		const tile = d.showIf ? d.showIf((id) => (id === "pickKind" ? "tile" : "flash"), "v1-dark", () => true) : true;
+		assert.equal(bar, !["menu", "prompt", "legend"].includes(place), `${place}: in the bar`);
+		assert.equal(tile, true, `${place}: in the tile`);
+		for (const code of ["en", "ru"]) for (const k of ["name", "desc", "hint"]) assert.ok(L.ALL_LOCALES[code][`set.glow.${place}.${k}`]?.trim(), `${code}: set.glow.${place}.${k}`);
+		assert.ok(L.MARKS[`glow-${place}`], `${place}: place mark`);
+	}
+	for (const code of ["en", "ru"]) for (const k of ["page.pick.glowAt", "page.pick.glowAt.desc", "places.tree.hover", "places.legend.a", "places.legend.sel", "places.legend.b"]) assert.ok(L.ALL_LOCALES[code][k]?.trim(), `${code}: ${k}`);
+	// The page: shown with an edge at all and a theme that knows the classes.
+	const get = (kind) => (id) => (id === "hlKind" ? kind : "tile");
+	assert.equal(L.glowAtVisible(get("flash"), desk, 10), true);
+	assert.equal(L.glowAtVisible(get("none"), desk, 10), false, "no highlight: no page");
+	assert.equal(L.glowAtVisible(get("flash"), desk, 9), false, "theme 2.9: no page");
+	assert.equal(L.glowAtVisible(get("flash"), phone, 10), true, "a phone: the page with the tree");
+	// The contract is read as two numbers: 2.10 is newer than 2.9.
+	assert.equal(L.parseMarker("1", '"2.9"').minor, 9);
+	assert.equal(L.parseMarker("1", '"2.10"').minor, 10);
+	assert.equal(L.parseMarker("1", '"2.11"').minor, 11);
+	// The classes on <body>.
+	const store = {};
+	const base = {
+		side: "dark",
+		view: () => "v1-dark",
+		value: (id, s) => (store[`${s}:${id}`] === undefined ? L.adviceOf(L.settingById(id), { side: s, view: "v1-dark", get: () => undefined, theme: () => undefined }) : store[`${s}:${id}`]),
+		stored: (id, s) => store[`${s}:${id}`],
+		platform: desk,
+		minor: 10,
+	};
+	const nohl = (p) => p.classes.filter((c) => c.startsWith("lg-nohl-")).sort();
+	assert.deepEqual(nohl(L.computePaint(base)), [], "advice: glows everywhere");
+	for (const place of places) {
+		store[`dark:glow-${place}`] = false;
+		assert.deepEqual(nohl(L.computePaint(base)), [`lg-nohl-${place}`], `${place} off: its class only`);
+		assert.deepEqual(nohl(L.computePaint({ ...base, side: "light", view: () => "v1-light" })), [], `${place}: the light side keeps its own value`);
+		assert.deepEqual(nohl(L.computePaint({ ...base, minor: 9 })), [], `${place}: theme 2.9 — no class`);
+		store[`dark:glow-${place}`] = true;
+		assert.deepEqual(nohl(L.computePaint(base)), [], `${place} on again: the class goes`);
+	}
+	store["dark:glow-prompt"] = false;
+	assert.deepEqual(nohl(L.computePaint(base)), ["lg-nohl-prompt"], "lists off: the legend still glows");
+	store["dark:glow-prompt"] = true;
+	store["dark:glow-legend"] = false;
+	assert.deepEqual(nohl(L.computePaint(base)), ["lg-nohl-legend"], "legend off: the lists still glow");
+	for (const place of places) store[`dark:glow-${place}`] = false;
+	assert.deepEqual(nohl(L.computePaint({ ...base, platform: phone })), ["lg-nohl-tree"], "a phone: only the tree's class");
+});
+
+test("«Где светится» после итоговой (0.9.4): чужие плагины, слова строк по обстановке, страница при вспышке без движения", () => {
+	const desk = { isDesktop: true, isMobile: false, isMacOS: false }, phone = { isDesktop: false, isMobile: true, isMacOS: false };
+	// Obsidian's list of plugins: only a real set counts.
+	const loaded = { "graph-color-legend": {}, gistwise: {} };
+	assert.equal(L.pluginOnIn({ enabledPlugins: new Set(["graph-color-legend"]), plugins: loaded }, "graph-color-legend"), true);
+	assert.equal(L.pluginOnIn({ enabledPlugins: new Set(["gistwise"]), plugins: loaded }, "graph-color-legend"), false);
+	assert.equal(L.pluginOnIn({ enabledPlugins: new Set(["graph-color-legend"]), plugins: {} }, "graph-color-legend"), false, "enabled but not loaded (unloaded or failed): off");
+	assert.equal(L.pluginOnIn({ enabledPlugins: new Set(["graph-color-legend"]) }, "graph-color-legend"), false, "no loaded list: off");
+	assert.equal(L.pluginOnIn({ enabledPlugins: ["graph-color-legend"], plugins: loaded }, "graph-color-legend"), false, "not a Set: off");
+	assert.equal(L.pluginOnIn({}, "gistwise"), false, "no list: off");
+	assert.equal(L.pluginOnIn(undefined, "gistwise"), false, "no app.plugins: off");
+	assert.equal(L.PLUGIN_LEGEND, "graph-color-legend");
+	assert.equal(L.PLUGIN_GISTWISE, "gistwise");
+	// The row of the legend: only with Graph Color Legend on, and not in the bar.
+	const leg = L.settingById("glow-legend");
+	const g = (pick) => (id) => (id === "pickKind" ? pick : "flash");
+	assert.equal(leg.showIf(g("tile"), "v1-dark", () => true), true);
+	assert.equal(leg.showIf(g("well"), "v1-dark", (id) => id === "graph-color-legend"), true);
+	assert.equal(leg.showIf(g("tile"), "v1-dark", () => false), false, "no legend plugin: no row");
+	assert.equal(leg.showIf(g("tile"), "v1-dark", (id) => id === "gistwise"), false, "GistWise alone does not bring the legend row");
+	assert.equal(leg.showIf(g("bar"), "v2-dark", () => true), false, "the bar: no row");
+	// Every word that can be shown exists in both languages; a plugin is named only while it is on, and only where it belongs.
+	const names = { gistwise: ["gistwise"], legend: ["graph color legend", "легенд", "legend"] };
+	const says = (text, who) => names[who].some((n) => text.toLowerCase().includes(n));
+	const textOf = (key) => {
+		for (const code of ["en", "ru"]) assert.ok(L.ALL_LOCALES[code][key]?.trim(), `${code}: ${key}`);
+		return ["en", "ru"].map((c) => L.ALL_LOCALES[c][key]);
+	};
+	const shapes = { tile: ["none", "flash", "run", "glow"], well: ["none", "flash", "run", "glow"], bar: ["none", "flash"] };
+	const combos = [[false, false], [true, false], [false, true], [true, true]];
+	const seen = new Set();
+	for (const [pick, kinds] of Object.entries(shapes))
+		for (const kind of kinds)
+			for (const less of [false, true])
+				for (const hover of [true, false])
+					for (const plat of [desk, phone])
+						for (const [gw, lg] of combos) {
+							const get = (id) => ({ pickKind: pick, hlKind: kind, lessMotion: less, "glow-hover": hover })[id];
+							const has = (id) => (id === "gistwise" ? gw : id === "graph-color-legend" ? lg : false);
+							const at = `${pick} ${kind} less=${less} hover=${hover} ${plat.isMobile ? "phone" : "desk"} gw=${gw} lg=${lg}`;
+							// The page: none, or «Вспышка» without motion — nothing glows, no page.
+							assert.equal(L.glowAtVisible(get, plat, 10), kind !== "none" && !(kind === "flash" && less), `page: ${at}`);
+							for (const id of [...L.GLOW_AT.map((x) => `glow-${x}`), "place-prompt"]) {
+								const d = L.settingById(id);
+								if (!d.descKey) continue;
+								const key = d.descKey(get, plat, has);
+								seen.add(key);
+								for (const text of textOf(key)) {
+									const gwOk = gw && (id === "glow-prompt" || id === "place-prompt");
+									const lgOk = lg && id === "place-prompt";
+									assert.equal(says(text, "gistwise"), gwOk, `${id} GistWise: ${at}: ${text}`);
+									assert.equal(says(text, "legend"), lgOk, `${id} legend: ${at}: ${text}`);
+								}
+							}
+							// The words of each row: what the theme draws in that state.
+							const k = (id) => L.settingById(id).descKey(get, plat, has);
+							assert.equal(k("glow-hover"), pick === "bar" ? "set.glow.hover.descBar" : "set.glow.hover.desc", at);
+							assert.equal(k("glow-settings"), pick === "bar" ? "set.glow.settings.descBar" : "set.glow.settings.desc", at);
+							assert.equal(k("glow-tree"), plat.isMobile ? (pick !== "bar" && kind === "flash" && !less ? "set.glow.tree.descTap" : "set.glow.tree.descNote") : hover ? "set.glow.tree.desc" : "set.glow.tree.descNote", at);
+							assert.equal(k("glow-prompt"), gw ? "set.glow.prompt.desc" : "set.glow.prompt.descBare", at);
+							assert.equal(k("place-prompt"), gw ? (lg ? "set.place.prompt.desc" : "set.place.prompt.descGw") : lg ? "set.place.prompt.descLegend" : "set.place.prompt.descBare", at);
+						}
+	// A kind the bar cannot have, kept after the bar came back by «↺»: drawn as the flash, so with less motion there is no page.
+	const kept = (less) => (id) => ({ pickKind: "bar", hlKind: "run", lessMotion: less })[id];
+	assert.equal(L.glowAtVisible(kept(true), desk, 10), false, "bar + kept run + less motion: flash without motion, no page");
+	assert.equal(L.glowAtVisible(kept(false), desk, 10), true, "bar + kept run: the flash, the page is there");
+	assert.equal(seen.size, 13, `all the words are used: ${[...seen].join(", ")}`);
+	// No hint promises a tile: the highlight may be the bar or the pressed-in item.
+	for (const place of L.GLOW_AT) for (const code of ["en", "ru"]) assert.ok(!/плитк|tile/i.test(L.ALL_LOCALES[code][`set.glow.${place}.hint`]), `${code}: set.glow.${place}.hint`);
+	for (const code of ["en", "ru"]) assert.ok(!/легенд|legend|gistwise/i.test(L.ALL_LOCALES[code]["page.pick.glowAt.desc"]), `${code}: the page names no plugin`);
+});

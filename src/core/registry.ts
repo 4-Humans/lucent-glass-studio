@@ -5,11 +5,13 @@
  */
 import { viewById, type Side, type ViewId } from "./views";
 import { FIELD_KINDS, FIELD_COLOR_IDS, IMAGE_EXT, IMAGE_SIZES, fieldAdvice, fieldOfView, type FieldKind } from "./field";
+import type { TextKey } from "../i18n/en";
+import type { PlatformFlags } from "./paint";
 
 export type Device = "all" | "desktop" | "mobile" | "notMac";
 export type Scope = "common" | "side" | "local";
 /** Where a row stands inside its group: the main rows, or one of the group's inner pages (step 3). */
-export type Sub = "main" | "more" | "light" | "pop" | "hl" | "tile" | "travel" | "hlMore" | "bar" | "places" | "lines" | "sepMore" | "textMore" | "noteMore";
+export type Sub = "main" | "more" | "light" | "pop" | "hl" | "tile" | "travel" | "hlMore" | "bar" | "places" | "glowAt" | "lines" | "sepMore" | "textMore" | "noteMore";
 
 interface Base {
 	id: string;
@@ -27,8 +29,13 @@ interface Base {
 	sub?: Sub;
 	/** Kept and checked like any setting, but drawn by its page in its own way (or never: a measured number). */
 	own?: boolean;
-	/** The row is shown only while this holds («Недоступное не показываем»): other settings, the look. */
-	showIf?: (get: (id: string) => Value, view: ViewId) => boolean;
+	/**
+	 * The row is shown only while this holds («Недоступное не показываем»): other settings, the look, and since 0.9.4
+	 * the other plugins that are on (`has`: Graph Color Legend for its row; owner 16.12 09:19).
+	 */
+	showIf?: (get: (id: string) => Value, view: ViewId, has: (pluginId: string) => boolean) => boolean;
+	/** The description that is true now, when it depends on the shape, the device or the plugins that are on (0.9.4). */
+	descKey?: (get: (id: string) => Value, platform: PlatformFlags, has: (pluginId: string) => boolean) => TextKey;
 	/** The theme variable is written only while this holds (an own colour that is not chosen now stays stored, unused). */
 	writeIf?: (get: (id: string) => Value) => boolean;
 }
@@ -160,6 +167,29 @@ export const HL_COLORS = ["rainbow", "two", "three"] as const;
 /** Our own colours of the highlight to start from («Настройки.md», раздел 4). */
 export const HL_OWN_ADVICE = ["#4dc3ff", "#a66bff", "#ff5fa2"] as const;
 export const PLACES = ["tree", "tab", "settings", "menu", "prompt"] as const;
+/** «Где светится» (0.9.4, owner 16.12 08:48, 08:52): where the coloured edge is drawn; off — the tile stays, without the edge (theme lg-nohl-*, contract 2.10). */
+export const GLOW_AT = ["hover", "tree", "settings", "menu", "prompt", "legend"] as const;
+/** Places whose edge the theme draws only on a computer, in the tile or the pressed-in item, not in the bar. */
+const GLOW_NO_BAR: ReadonlySet<string> = new Set(["menu", "prompt", "legend"]);
+/** Other plugins whose lists the theme dresses: their rows and words are shown only while the plugin is on (owner 16.12 09:19). */
+export const PLUGIN_GISTWISE = "gistwise";
+export const PLUGIN_LEGEND = "graph-color-legend";
+/**
+ * The words of a «Где светится» row that are true now (0.9.4): in the bar the menu and the settings sections have no edge under the
+ * mouse; on a phone the pressed line of the tree flashes only with «Вспышка» in the tile or the pressed-in item; the line of the tree
+ * under the mouse glows only while «Под указателем мыши» is on too; a plugin that is off is not named.
+ */
+function glowDesc(place: (typeof GLOW_AT)[number]): ToggleDef["descKey"] {
+	if (place === "hover") return (g) => (g("pickKind") === "bar" ? "set.glow.hover.descBar" : "set.glow.hover.desc");
+	if (place === "settings") return (g) => (g("pickKind") === "bar" ? "set.glow.settings.descBar" : "set.glow.settings.desc");
+	if (place === "prompt") return (_g, _pl, has) => (has(PLUGIN_GISTWISE) ? "set.glow.prompt.desc" : "set.glow.prompt.descBare");
+	if (place === "tree")
+		return (g, pl) => {
+			if (!pl.isMobile) return g("glow-hover") === false ? "set.glow.tree.descNote" : "set.glow.tree.desc";
+			return g("pickKind") !== "bar" && g("hlKind") === "flash" && g("lessMotion") !== true ? "set.glow.tree.descTap" : "set.glow.tree.descNote";
+		};
+	return undefined;
+}
 const PS = (id: string, sub: Sub, min: number, max: number, step: number, unit: SliderDef["unit"], cssVar: string, fallback: number, more?: Partial<SliderDef>): SliderDef => ({
 	...P,
 	id,
@@ -298,7 +328,41 @@ export const SETTINGS: readonly SettingDef[] = [
 			contract: 2,
 			// In «Монолит» the tab is part of the sheet: there is no tile on it to take away.
 			showIf: place === "tab" ? (_g, view) => !view.startsWith("v2") : undefined,
+			// «Палитра и поиск» names GistWise and the graph legend only while they are on (0.9.4).
+			descKey:
+				place === "prompt"
+					? (_g, _pl, has) =>
+							has(PLUGIN_GISTWISE)
+								? has(PLUGIN_LEGEND)
+									? "set.place.prompt.desc"
+									: "set.place.prompt.descGw"
+								: has(PLUGIN_LEGEND)
+									? "set.place.prompt.descLegend"
+									: "set.place.prompt.descBare"
+					: undefined,
 			text: `set.place.${place}`,
+		}),
+	),
+	// «Где светится»: the tree glows on phones and in the bar too; under the mouse, the settings window (its own window), menus, lists
+	// and the legend only on a computer; menus, lists and the legend have no edge in the bar.
+	...GLOW_AT.map(
+		(place): ToggleDef => ({
+			...P,
+			id: `glow-${place}`,
+			kind: "toggle",
+			sub: "glowAt",
+			device: place === "tree" ? "all" : "desktop",
+			advice: true,
+			offClass: `lg-nohl-${place}`,
+			contract: 10,
+			showIf:
+				place === "legend"
+					? (g, _v, has) => g("pickKind") !== "bar" && has(PLUGIN_LEGEND)
+					: GLOW_NO_BAR.has(place)
+						? (g) => g("pickKind") !== "bar"
+						: undefined,
+			descKey: glowDesc(place),
+			text: `set.glow.${place}`,
 		}),
 	),
 

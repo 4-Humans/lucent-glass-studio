@@ -35,6 +35,36 @@ export function settingLive(def: SettingDef, platform: PlatformFlags, minor: num
 	return !def.future && deviceFits(def.device, platform) && (def.contract ?? 0) <= minor;
 }
 
+/**
+ * «Где светится» (0.9.4) is shown when there is an edge at all (the highlight is not «none») and the theme knows the classes
+ * lg-nohl-* (contract 2.10): the same test as for its rows, so the page and the rows come and go together.
+ */
+export function glowAtVisible(get: (id: string) => Value, platform: PlatformFlags, minor: number): boolean {
+	const tree = SETTINGS.find((s) => s.id === "glow-tree");
+	// «Вспышка» with «Меньше движения» draws no edge anywhere (--lg-fo stays 0): nothing to choose then (Codex 16.12).
+	// The highlight that is drawn: a kind the shape cannot have (run or glow kept while the bar came back by «↺») is drawn as the flash,
+	// as computePaint below and the row do (Codex 16.12, итоговая 2).
+	const hl = SETTINGS.find((s) => s.id === "hlKind");
+	let kind = String(get("hlKind"));
+	if (hl?.kind === "choice") {
+		const allowed = hl.optionsFor?.(get, minor) ?? hl.options;
+		if (!allowed.includes(kind)) kind = allowed.includes("flash") ? "flash" : allowed[0];
+	}
+	if (kind === "none" || (kind === "flash" && get("lessMotion") === true)) return false;
+	return tree !== undefined && settingLive(tree, platform, minor);
+}
+
+/**
+ * A plugin is on now (app.plugins): it is in the set of enabled ids and it is loaded (Obsidian keeps a plugin that was only
+ * unloaded, or failed to load, in that set). Anything not known — off.
+ */
+export function pluginOnIn(plugins: unknown, id: string): boolean {
+	const pl = plugins as { enabledPlugins?: unknown; plugins?: unknown } | null | undefined;
+	const on = pl?.enabledPlugins;
+	const loaded = pl?.plugins;
+	return on instanceof Set && on.has(id) && typeof loaded === "object" && loaded !== null && Object.prototype.hasOwnProperty.call(loaded, id);
+}
+
 /** Every class the plugin may put on <body>: taken off before the new set goes on, and on unload. */
 export const OWNED_CLASSES: readonly string[] = [
 	...VIEW_CLASSES,

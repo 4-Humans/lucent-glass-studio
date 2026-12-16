@@ -2,6 +2,14 @@
 
 What changed in each version of Lucent Glass Studio, newest first. The same notes are on the [Releases](https://github.com/4-Humans/lucent-glass-studio/releases) page.
 
+## 0.9.4 (2026-12-16)
+
+Choose where the highlight glows.
+
+- **Where it glows.** A new page in Selected item → More. Turn the coloured edge on or off under the mouse, in the file tree, the settings window, menus, the palette and search, and Graph Color Legend. The sample on top shows the result. It needs Lucent Glass 0.9.4.
+- **Only what you have.** The Graph Color Legend row is shown only while that plugin is on, and GistWise is named only while it is on. On a phone the page has the file tree only.
+- **Words that fit the look.** The descriptions say what glows in the shape you chose: in the bar, menus and lists have no coloured edge.
+
 ## 0.9.3 (2026-12-16)
 
 Your exact accent colour, notices above the GistWise button, Esc in dropdown lists.

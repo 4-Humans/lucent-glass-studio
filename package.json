@@ -1,6 +1,6 @@
 {
 	"name": "lucent-glass-studio",
-	"version": "0.9.3",
+	"version": "0.9.4",
 	"description": "Obsidian plugin: settings studio for the Lucent Glass theme.",
 	"main": "main.js",
 	"scripts": {

@@ -97,6 +97,11 @@ function unitText(def: SliderDef): string {
 
 const name = (def: SettingDef) => t(`${def.text}.name` as TextKey);
 const desc = (def: SettingDef) => t(`${def.text}.desc` as TextKey);
+/** The description that is true now: its own words for the shape, the device and the plugins that are on, where the row has them. */
+const descOf = (h: RowHost, def: SettingDef) => {
+	const p = h.plugin;
+	return def.descKey ? t(def.descKey((id) => p.value(id), Platform, (id) => p.pluginEnabled(id))) : desc(def);
+};
 const hintKey = (def: SettingDef) => `${def.text}.hint` as TextKey;
 
 export function rowFor(h: RowHost, def: SettingDef): SettingDefinition {
@@ -104,7 +109,7 @@ export function rowFor(h: RowHost, def: SettingDef): SettingDefinition {
 	const show = def.showIf;
 	if (show) {
 		const p = h.plugin;
-		row.visible = () => show((id) => p.value(id), p.store.view(p.side));
+		row.visible = () => show((id) => p.value(id), p.store.view(p.side), (id) => p.pluginEnabled(id));
 	}
 	return row;
 }
@@ -399,11 +404,11 @@ function toggleRow(h: RowHost, def: ToggleDef): SettingDefinition {
 	return {
 		id: def.id,
 		name: name(def),
-		desc: desc(def),
+		desc: descOf(h, def),
 		render: (s) => {
 			const value = p.value(def.id) === true;
 			const advice = p.advice(def.id) === true;
-			setDesc(s, desc(def), value !== advice ? t(advice ? "tab.on" : "tab.off") : null);
+			setDesc(s, descOf(h, def), value !== advice ? t(advice ? "tab.on" : "tab.off") : null);
 			h.hint(s, hintKey(def));
 			s.settingEl.addClass("lgs-row");
 			s.addToggle((tg) =>
@@ -962,11 +967,48 @@ export function pickSampleRow(h: RowHost): SettingDefinition {
  * window, a menu and the palette — each with its selected item drawn as in «Образец» of the group. A place that is off
  * shows its item at once with the plain soft underlay the theme gives it then (lg-notile-*). In «Монолит» the tab is
  * part of the sheet: no tabs in the sample, as there is no row for them.
+ * The coloured edge is drawn only where the theme draws it now (0.9.4, «Где светится»): never on tabs, and not where it is off.
  */
 export function placesSampleRow(h: RowHost): SettingDefinition {
+	return placeFragments(h, "placesSample", false);
+}
+
+/**
+ * «Где светится» (0.9.4, owner 16.12 08:48, 08:52): the places that glow — the file tree (with a line under the mouse),
+ * the settings window, a menu (its item under the mouse), the palette and the graph legend; each shown only where its row is
+ * (on a phone only the tree; in the bar no menu, palette or legend). A place off here keeps its tile without the edge.
+ */
+export function glowSampleRow(h: RowHost): SettingDefinition {
+	return placeFragments(h, "glowSample", true);
+}
+
+/** A row of the settings table that is there now: this device, this theme, and its own condition. */
+function rowHere(h: RowHost, id: string): boolean {
+	const p = h.plugin;
+	const d = settingById(id);
+	if (!d || !settingLive(d, Platform, p.minor)) return false;
+	return !d.showIf || d.showIf((x) => p.value(x), p.store.view(p.side), (x) => p.pluginEnabled(x));
+}
+
+/** The edge of a place is drawn: the theme draws it there now and it is not switched off in «Где светится». */
+function glowsHere(h: RowHost, place: string, hover = false): boolean {
+	const p = h.plugin;
+	if (place === "tab") return false;
+	if (p.value("hlKind") === "none") return false;
+	const id = `glow-${place}`;
+	if (settingById(id) && settingLive(settingById(id)!, Platform, p.minor)) {
+		if (!rowHere(h, id) || p.value(id) === false) return false;
+		if (hover && (!rowHere(h, "glow-hover") || p.value("glow-hover") === false)) return false;
+		return true;
+	}
+	// An older theme (contract < 2.10): its edge is where it was in 0.9.3 — the tree and the settings window.
+	return place === "tree" || (place === "settings" && Platform.isDesktop);
+}
+
+function placeFragments(h: RowHost, id: "placesSample" | "glowSample", glowPage: boolean): SettingDefinition {
 	const p = h.plugin;
 	return {
-		id: "placesSample",
+		id,
 		name: t("places.sample.name"),
 		searchable: false,
 		render: (s) => {
@@ -976,45 +1018,66 @@ export function placesSampleRow(h: RowHost): SettingDefinition {
 			s.settingEl.querySelector(":scope > .lgs-sample")?.remove();
 			const bar = p.value("pickKind") === "bar";
 			const mono = p.store.view(p.side).startsWith("v2");
-			const box = s.settingEl.createDiv({ cls: ["lgs-sample", "lgs-pick-sample", "lgs-places-sample", bar ? "lgs-bar" : "lgs-tile"], attr: { "aria-label": t("places.sample.name"), role: "img" } });
+			const box = s.settingEl.createDiv({ cls: ["lgs-sample", "lgs-pick-sample", "lgs-places-sample", ...(glowPage ? ["lgs-glow-sample"] : []), bar ? "lgs-bar" : "lgs-tile"], attr: { "aria-label": t("places.sample.name"), role: "img" } });
 			box.createDiv({ cls: "lgs-sample-bg" });
 			const grid = box.createDiv({ cls: ["lgs-pl-grid", mono ? "lgs-pl-mono" : "lgs-pl-glass"] });
 			const radius = `${String(p.value("tileRadius"))}px`;
 			const item = (parent: HTMLElement, text: string) => parent.createDiv({ cls: "lgs-it", text });
-			const chosen = (parent: HTMLElement, place: string, text: string) => {
-				if (p.value(`place-${place}`) === false) return parent.createDiv({ cls: ["lgs-it", "lgs-soft"], text });
-				const it = parent.createDiv({ cls: ["lgs-it", "lgs-sel", ...(!bar ? ["lg-tile"] : []), "lg-hl-here"] });
-				it.setAttr("aria-current", "true");
+			// `tile`: the place whose tile it is in «Где показывать» (the legend's is «Палитра и поиск»); `hover`: the item is under the mouse.
+			const chosen = (parent: HTMLElement, place: string, text: string, tile = place, hover = false) => {
+				const marks = hover ? ["lgs-hover"] : [];
+				if (p.value(`place-${tile}`) === false) return parent.createDiv({ cls: ["lgs-it", "lgs-soft", ...marks], text });
+				const edge = glowsHere(h, place, hover);
+				const it = parent.createDiv({ cls: ["lgs-it", "lgs-sel", ...marks, ...(!bar ? ["lg-tile"] : []), ...(edge ? ["lg-hl-here"] : [])] });
+				if (!hover) it.setAttr("aria-current", "true");
 				it.createSpan({ cls: "lg-hl-line", text });
 				return it;
 			};
-			const frag = (place: string, pop: boolean) => {
+			const frag = (place: string, pop: boolean, label: TextKey) => {
 				const f = grid.createDiv({ cls: ["lgs-pick-panel", "lgs-pl-frag", `lgs-pl-${place}`, ...(pop ? ["lgs-pl-pop"] : [])] });
 				f.setCssProps({ "--lg-tile-radius": radius });
-				f.createDiv({ cls: "lgs-pl-label", text: t(`set.place.${place}.name` as TextKey) });
+				f.createDiv({ cls: "lgs-pl-label", text: t(label) });
 				return f;
 			};
-			const tree = frag("tree", false);
-			item(tree, t("places.tree.a"));
-			chosen(tree, "tree", t("places.tree.sel"));
-			item(tree, t("places.tree.b"));
-			if (!mono) {
-				const tabs = frag("tab", false).createDiv({ cls: "lgs-pl-tabs" });
+			const shown = (place: string) => !glowPage || rowHere(h, `glow-${place}`);
+			if (shown("tree")) {
+				const tree = frag("tree", false, glowPage ? "set.glow.tree.name" : "set.place.tree.name");
+				item(tree, t("places.tree.a"));
+				chosen(tree, "tree", t("places.tree.sel"));
+				// Under the mouse: a computer only (its row is not on a phone).
+				if (glowPage && rowHere(h, "glow-hover")) chosen(tree, "tree", t("places.tree.hover"), "tree", true);
+				else item(tree, t("places.tree.b"));
+			}
+			if (!glowPage && !mono) {
+				const tabs = frag("tab", false, "set.place.tab.name").createDiv({ cls: "lgs-pl-tabs" });
 				chosen(tabs, "tab", t("places.tab.sel"));
 				item(tabs, t("places.tab.b"));
 			}
-			const set = frag("settings", true);
-			item(set, t("places.settings.a"));
-			chosen(set, "settings", t("places.settings.sel"));
-			item(set, t("places.settings.b"));
-			const menu = frag("menu", true);
-			item(menu, t("places.menu.a"));
-			chosen(menu, "menu", t("places.menu.sel"));
-			item(menu, t("places.menu.b"));
-			const pr = frag("prompt", true);
-			pr.createDiv({ cls: "lgs-pl-query", text: t("places.prompt.q") });
-			chosen(pr, "prompt", t("places.prompt.sel"));
-			item(pr, t("places.prompt.b"));
+			if (shown("settings")) {
+				const set = frag("settings", true, glowPage ? "set.glow.settings.name" : "set.place.settings.name");
+				item(set, t("places.settings.a"));
+				chosen(set, "settings", t("places.settings.sel"));
+				item(set, t("places.settings.b"));
+			}
+			if (shown("menu")) {
+				const menu = frag("menu", true, glowPage ? "set.glow.menu.name" : "set.place.menu.name");
+				item(menu, t("places.menu.a"));
+				// The menu glows only under the mouse: its edge needs «Под указателем мыши» too.
+				chosen(menu, "menu", t("places.menu.sel"), "menu", true);
+				item(menu, t("places.menu.b"));
+			}
+			if (shown("prompt")) {
+				const pr = frag("prompt", true, glowPage ? "set.glow.prompt.name" : "set.place.prompt.name");
+				pr.createDiv({ cls: "lgs-pl-query", text: t("places.prompt.q") });
+				chosen(pr, "prompt", t("places.prompt.sel"));
+				item(pr, t("places.prompt.b"));
+			}
+			if (glowPage && shown("legend")) {
+				const lg = frag("legend", true, "set.glow.legend.name");
+				item(lg, t("places.legend.a"));
+				chosen(lg, "legend", t("places.legend.sel"), "prompt");
+				item(lg, t("places.legend.b"));
+			}
 		},
 	};
 }
@@ -1169,7 +1232,7 @@ export function winColorsRow(h: RowHost, defs: readonly ColorDef[]): SettingDefi
 		name: t("set.winColors.name"),
 		desc: t("set.winColors.desc"),
 		render: (s) => {
-			const shown = defs.filter((d) => !d.showIf || d.showIf((id) => p.value(id), p.store.view(p.side)));
+			const shown = defs.filter((d) => !d.showIf || d.showIf((id) => p.value(id), p.store.view(p.side), (id) => p.pluginEnabled(id)));
 			const only = shown.length === 1;
 			s.setName(t(only ? "set.winClose.name" : "set.winColors.name"));
 			const differs = shown.filter((d) => String(p.value(d.id)) !== String(p.advice(d.id)));
