@@ -2,6 +2,10 @@
 
 What changed in each version of Lucent Glass Studio, newest first. The same notes are on the [Releases](https://github.com/4-Humans/lucent-glass-studio/releases) page.
 
+## 1.0.0 (2026-12-16)
+
+The first stable version. The plugin is the same as in 0.9.4. The README now says how Lucent Glass Studio works together with Lucent Glass, GistWise and Graph Color Legend.
+
 ## 0.9.4 (2026-12-16)
 
 Choose where the highlight glows.
